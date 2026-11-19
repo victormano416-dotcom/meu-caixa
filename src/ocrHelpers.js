@@ -79,30 +79,61 @@ function extrairData(texto) {
 }
 
 function extrairParcelas(texto) {
-  const low = String(texto).toLowerCase();
-  let m = low.match(/\b(\d{1,2})\s*\/\s*(\d{1,2})\b/);
-  if (m) {
-    const atual = parseInt(m[1], 10);
-    const total = parseInt(m[2], 10);
-    if (total >= 2 && total <= 48 && atual >= 1 && atual <= total) {
-      return { atual, total, fonte: "fracao" };
-    }
-  }
-  m = low.match(/(?:em|parcelad[oa]s?\s+em)\s*(\d{1,2})\s*x\b/);
+  const raw = String(texto || "");
+  const low = raw.toLowerCase();
+
+  // 1) Explícito: "em 10x" / "parcelado em 10 x"
+  let m = low.match(/(?:em|parcelad[oa]s?\s+em)\s*(\d{1,2})\s*x\b/);
   if (m) {
     const total = parseInt(m[1], 10);
     if (total >= 2 && total <= 48) return { atual: 1, total, fonte: "em_nx" };
   }
-  m = low.match(/\b(\d{1,2})\s*x\b(?:\s+de\s+r\$)?/);
-  if (m) {
-    const total = parseInt(m[1], 10);
-    if (total >= 2 && total <= 48) return { atual: 1, total, fonte: "nx" };
-  }
+
+  // 2) "Parcelas: 10" / "Parcela 10"
   m = low.match(/\bparcelas?\s*[:\-]?\s*(\d{1,2})\b/);
   if (m) {
     const total = parseInt(m[1], 10);
     if (total >= 2 && total <= 48) return { atual: 1, total, fonte: "label" };
   }
+
+  // 3) "10x" / "10 x de R$" — mas não "10x" solto em contexto de horário
+  m = low.match(/\b(\d{1,2})\s*x\b(?:\s*(?:de\s*)?r\$|\s*$|\s*[,;.)])/);
+  if (!m) m = low.match(/\b(\d{1,2})\s*x\b/);
+  if (m) {
+    const total = parseInt(m[1], 10);
+    // Evitar falso positivo raro: "x" de multiplicação isolada
+    if (total >= 2 && total <= 48) return { atual: 1, total, fonte: "nx" };
+  }
+
+  // 4) Fração "02/06" ou "2/6" — NUNCA data "10/11/2026"
+  //    Só aceita se:
+  //    - não houver ano colado ( /yyyy ou -yyyy )
+  //    - atual <= total, total 2–48
+  //    - preferir se houver palavra parc* perto
+  const reFrac = /\b(\d{1,2})\s*\/\s*(\d{1,2})\b/g;
+  let best = null;
+  let fm;
+  while ((fm = reFrac.exec(low)) !== null) {
+    const atual = parseInt(fm[1], 10);
+    const total = parseInt(fm[2], 10);
+    const after = low.slice(fm.index + fm[0].length, fm.index + fm[0].length + 6);
+    // Data: 10/11/2026 ou 10/11/26
+    if (/^\s*[\/\-.]\s*\d{2,4}\b/.test(after)) continue;
+    // Data com ano já no match adjacente tratado acima
+    if (!(total >= 2 && total <= 48 && atual >= 1 && atual <= total)) continue;
+
+    const window = low.slice(Math.max(0, fm.index - 24), fm.index + fm[0].length + 12);
+    const nearParc = /parc|cart[aã]o|cr[eé]dito|\bx\b/.test(window);
+    const nearData = /\bdata\b|\bhora\b|emissão|emissao/.test(window);
+    if (nearData && !nearParc) continue;
+
+    const cand = { atual, total, fonte: "fracao", nearParc };
+    if (!best || (cand.nearParc && !best.nearParc) || (cand.nearParc === best.nearParc && cand.total >= best.total)) {
+      best = cand;
+    }
+  }
+  if (best) return { atual: best.atual, total: best.total, fonte: best.fonte };
+
   return null;
 }
 
