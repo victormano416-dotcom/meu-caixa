@@ -244,6 +244,23 @@ function useCloudSync(client, userId, active, setSyncStatus) {
   }, [active, client, userId, setSyncStatus]);
 }
 
+
+function BootSplash() {
+  return (
+    <div className="mc-splash" aria-busy="true">
+      <div className="mc-splash-cosmos" aria-hidden="true" />
+      <div className="mc-splash-comet" aria-hidden="true" />
+      <div className="mc-splash-mark">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path className="draw" d="M4 8h16M4 12h11M4 16h14" />
+          <circle className="fill-late" cx="18.5" cy="12" r="2.1" fill="#1a1408" />
+        </svg>
+      </div>
+      <div className="mc-splash-bar"><i /></div>
+    </div>
+  );
+}
+
 export default function AuthCloudGate({ children }) {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || FALLBACK_URL;
   const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || FALLBACK_KEY;
@@ -397,21 +414,13 @@ export default function AuthCloudGate({ children }) {
   }
 
   if (authLoading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-neutral-950 text-sm text-neutral-400">
-        Carregando…
-      </main>
-    );
+    return <BootSplash />;
   }
 
   if (!session) return <LoginScreen client={client} />;
 
   if (cloudLoading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-neutral-950 text-sm text-neutral-400">
-        Carregando seus dados na nuvem…
-      </main>
-    );
+    return <BootSplash />;
   }
 
   if (setupError) {
