@@ -166,7 +166,7 @@ function useSalvo(chave, inicial) {
 /* ---------------- UI base ---------------- */
 
 const input = "w-full bg-white/[0.04] border border-white/10 rounded-2xl px-3.5 py-2.5 text-sm text-[#f3efe6] outline-none focus:border-amber-400/40 placeholder:text-neutral-600 backdrop-blur-sm";
-const btn = "bg-gradient-to-b from-[#f0d78c] to-[#e8b84a] text-[#1a1408] font-semibold text-sm px-4 py-3 rounded-full hover:brightness-105 transition disabled:opacity-40 shadow-md shadow-amber-900/20";
+const btn = "bg-[#f3efe6] text-[#1a1408] font-semibold text-sm px-4 py-3 rounded-full hover:bg-white transition disabled:opacity-40 shadow-md shadow-black/20";
 const btnSec = "text-neutral-400 hover:text-neutral-100 text-sm px-4 py-2 rounded-full border border-white/10 bg-white/5 transition-colors";
 const chip = (ativo) => `text-xs px-3.5 py-2 rounded-full border transition-colors whitespace-nowrap backdrop-blur-sm ${ativo ? "bg-white text-neutral-900 border-white" : "border-white/15 text-neutral-400 bg-white/5 hover:text-neutral-200"}`;
 const glass = "bg-neutral-900/50 backdrop-blur-xl border border-white/10 rounded-3xl shadow-2xl shadow-black/40";
@@ -1460,18 +1460,33 @@ function ModalRapido({ entradas, setEntradas, gastos, setGastos, cartoes, compra
 
   return (
     <Modal titulo="" onFechar={onFechar} hideHeader>
-      {/* chip OCR */}
-      {ocrProgresso != null && (
-        <div className="flex justify-center mb-3">
-          <span className="text-[11px] px-3 py-1 rounded-full bg-white/10 border border-white/15 text-neutral-300 backdrop-blur-md">
-            OCR {ocrProgresso}%
-          </span>
+      {/* OCR loading divertido */}
+      {(carregando || ocrProgresso != null) && (
+        <div className="mc-ocr-stage mb-4">
+          <div className="mc-ocr-scan" aria-hidden="true" />
+          <div className="relative z-[1] flex flex-col items-center text-center gap-1.5 py-2">
+            <div className="text-2xl" aria-hidden="true">{"🔎"}</div>
+            <p className="text-sm text-[#f3efe6] font-medium">Lendo comprovante…</p>
+            <p className="text-[11px] text-neutral-500">Caçando valor, data e parcelas</p>
+            <div className="mc-ocr-dots mt-1" aria-hidden="true">
+              <span /><span /><span />
+            </div>
+            <div className="w-full max-w-[220px] mc-ocr-track">
+              <div
+                className="mc-ocr-fill"
+                style={{ width: `${Math.max(8, Math.min(100, ocrProgresso ?? (carregando ? 18 : 0)))}%` }}
+              />
+            </div>
+            <span className="text-[11px] tabular-nums text-neutral-400">
+              {ocrProgresso != null ? `${ocrProgresso}%` : "preparando…"}
+            </span>
+          </div>
         </div>
       )}
-      {ocrProgresso == null && preview && (
+      {!carregando && ocrProgresso == null && preview && (
         <div className="flex justify-center mb-3">
-          <span className="text-[11px] px-3 py-1 rounded-full bg-white/10 border border-white/15 text-neutral-300 backdrop-blur-md">
-            OCR pronto
+          <span className="text-[11px] px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-200/90 backdrop-blur-md">
+            ✓ Leitura pronta
           </span>
         </div>
       )}
@@ -1757,20 +1772,28 @@ function FabBotao({ onClick }) {
     >
       <span className="mc-fab-ring" aria-hidden="true" />
       <span className="mc-fab relative flex h-full w-full items-center justify-center rounded-full pointer-events-none overflow-hidden">
-        {/* sparkle + plus */}
         <svg viewBox="0 0 48 48" className="h-8 w-8" aria-hidden="true">
-          <defs>
-            <linearGradient id="mcFabInk" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#2a1f0a" />
-              <stop offset="100%" stopColor="#1a1408" />
-            </linearGradient>
-          </defs>
-          <path d="M24 10v28M10 24h28" stroke="url(#mcFabInk)" strokeWidth="3.2" strokeLinecap="round" />
-          <circle cx="36" cy="12" r="1.6" fill="#2a1f0a" opacity="0.55" />
-          <circle cx="12" cy="34" r="1.2" fill="#2a1f0a" opacity="0.4" />
+          <path d="M24 12v24M12 24h24" stroke="#1a1408" strokeWidth="3.2" strokeLinecap="round" />
         </svg>
       </span>
     </button>
+  );
+}
+
+
+function SplashAbertura({ visivel }) {
+  return (
+    <div className={`mc-splash${visivel ? "" : " out"}`} aria-hidden={!visivel}>
+      <div className="mc-splash-mark">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 7h16v2H4V7zm0 4h10v2H4v-2zm0 4h14v2H4v-2z" fill="#1a1408" />
+          <circle cx="18.5" cy="12" r="2.2" fill="#1a1408" />
+        </svg>
+      </div>
+      <div className="mc-splash-title">Meu Caixa</div>
+      <div className="mc-splash-sub">Organizando suas contas…</div>
+      <div className="mc-splash-bar"><i /></div>
+    </div>
   );
 }
 
@@ -1788,6 +1811,11 @@ export default function App() {
   const [comprovanteAtivoId, setComprovanteAtivoId] = useState(null);
   const [perfil, setPerfil] = useSalvo("mc_perfil", { nome: "BANKAI", foto: "" });
   const [editPerfil, setEditPerfil] = useState(false);
+  const [splash, setSplash] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setSplash(false), 1600);
+    return () => clearTimeout(t);
+  }, []);
   const fotoInputRef = useRef(null);
 
   // evita fechar modal por ghost-click logo apos abrir
@@ -1918,6 +1946,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen text-[#f3efe6] relative">
+      <SplashAbertura visivel={splash} />
       <div className="mc-bg" aria-hidden="true" />
       <div className="mc-noise" aria-hidden="true" />
 
@@ -2039,8 +2068,8 @@ export default function App() {
             onClick={() => setAba(a.chave)}
             className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors ${
               aba === a.chave
-                ? "bg-gradient-to-b from-[#f0d78c] to-[#e8b84a] text-[#1a1408] shadow-md shadow-amber-900/30"
-                : "text-neutral-400 hover:text-amber-100/80"
+                ? "bg-[#f3efe6] text-[#1a1408] shadow-md shadow-black/30"
+                : "text-neutral-400 hover:text-neutral-200"
             }`}
             title={a.nome}
           >
