@@ -1781,17 +1781,23 @@ function FabBotao({ onClick }) {
 }
 
 
-function SplashAbertura({ visivel }) {
+function SplashAbertura({ visivel, silent = false }) {
   return (
     <div className={`mc-splash${visivel ? "" : " out"}`} aria-hidden={!visivel}>
+      <div className="mc-splash-cosmos" aria-hidden="true" />
+      <div className="mc-splash-comet" aria-hidden="true" />
       <div className="mc-splash-mark">
-        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M4 7h16v2H4V7zm0 4h10v2H4v-2zm0 4h14v2H4v-2z" fill="#1a1408" />
-          <circle cx="18.5" cy="12" r="2.2" fill="#1a1408" />
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path className="draw" d="M4 8h16M4 12h11M4 16h14" />
+          <circle className="fill-late" cx="18.5" cy="12" r="2.1" />
         </svg>
       </div>
-      <div className="mc-splash-title">Meu Caixa</div>
-      <div className="mc-splash-sub">Organizando suas contas…</div>
+      {!silent && (
+        <>
+          <div className="mc-splash-title">Meu Caixa</div>
+          <div className="mc-splash-sub">Seu dinheiro, em ordem</div>
+        </>
+      )}
       <div className="mc-splash-bar"><i /></div>
     </div>
   );
@@ -1813,7 +1819,7 @@ export default function App() {
   const [editPerfil, setEditPerfil] = useState(false);
   const [splash, setSplash] = useState(true);
   useEffect(() => {
-    const t = setTimeout(() => setSplash(false), 1600);
+    const t = setTimeout(() => setSplash(false), 2200);
     return () => clearTimeout(t);
   }, []);
   const fotoInputRef = useRef(null);
