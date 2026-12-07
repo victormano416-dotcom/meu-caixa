@@ -8,6 +8,7 @@
 function limparOcr(texto) {
   return String(texto || "")
     .replace(/\u00a0/g, " ")
+    .replace(/\bR[S5]\s?(?=\d)/g, "R$ ")
     .replace(/[|]/g, "I")
     .replace(/\r/g, "\n")
     .replace(/[ \t]+\n/g, "\n")
@@ -50,10 +51,67 @@ function campo(texto, nomes) {
   return null;
 }
 
+/** Rótulo sozinho numa linha e o valor na linha de baixo (comum em print de app com tema escuro). */
+function campoProximaLinha(texto, nomes) {
+  const lines = String(texto).split(/\n+/).map((l) => l.trim());
+  for (const nome of nomes) {
+    const re = new RegExp("^" + nome + "\\s*[:\\-–]?$", "i");
+    for (let i = 0; i < lines.length - 1; i++) {
+      if (re.test(lines[i]) && lines[i + 1]) return lines[i + 1];
+    }
+  }
+  return null;
+}
+
+/**
+ * Tira o que NÃO ajuda a decidir entre cartão, Pix e débito: nome do banco/cooperativa, agência, CPF/CNPJ,
+ * ID da transação e "crédito em conta". Assim "Cooperativa de Crédito" não vira compra no cartão.
+ */
+function semRuido(low) {
+  const SKIP = /^(?:institui[cç][aã]o|banco|cooperativa|ag[eê]ncia|ag\b|conta\b|tipo de conta|cnpj|cpf|id\b|protocolo|autentica[cç][aã]o|chave|end ?to ?end|c[oó]digo)/;
+  const out = [];
+  let pular = false;
+  for (const l of String(low).split("\n")) {
+    const f = l.trim();
+    if (pular) {
+      pular = false;
+      continue;
+    }
+    if (SKIP.test(f)) {
+      pular = !f.includes(":") && f.split(/\s+/).length <= 3; // rótulo sozinho: o valor está na linha de baixo
+      continue;
+    }
+    out.push(f);
+  }
+  return out
+    .join("\n")
+    .replace(/cooperativas?\s+(?:de\s+)?cr[eé]dito[^\n]*|sociedade\s+de\s+cr[eé]dito[^\n]*|cr[eé]dito,?\s+financiamento[^\n]*/g, " ")
+    .replace(/cr[eé]dito\s+(?:em\s+conta|de\s+sal[aá]rio|de\s+proventos|de\s+benef[ií]cio)/g, " ");
+}
+
+/** Data da operação: prefere "Data do pagamento/da compra/da transferência" e ignora vencimento. */
 function extrairData(texto) {
+  const linhas = String(texto).split("\n");
+  const rotulo = /data\s*(?:do|da|de)?\s*(?:pagamento|compra|transfer[eê]ncia|transa[cç][aã]o|pix|opera[cç][aã]o|efetiva[cç][aã]o)|pago em|efetivad[oa] em|realizad[oa] em|agendad[oa] para|data\s*(?:e\s*hora)?\s*[:\-]/i;
+  for (let i = 0; i < linhas.length; i++) {
+    if (!rotulo.test(linhas[i]) || /vencimento|venc\./i.test(linhas[i])) continue;
+    const d = dataDeTexto(linhas[i] + "\n" + (linhas[i + 1] || ""));
+    if (d) return d;
+  }
+  return dataDeTexto(linhas.filter((l) => !/vencimento|venc\.|validade|fecha em|melhor dia/i.test(l)).join("\n"));
+}
+
+function dataDeTexto(texto) {
   const t = String(texto);
+  // ISO: 2026-10-12 14:32:08
+  const iso = t.match(/(?<!\d)(20\d{2})-(\d{2})-(\d{2})(?!\d)/);
+  if (iso) {
+    const mes = parseInt(iso[2], 10) - 1;
+    const dia = parseInt(iso[3], 10);
+    if (dia >= 1 && dia <= 31 && mes >= 0 && mes <= 11) return { dia, mes, ano: parseInt(iso[1], 10) };
+  }
   let m = t.match(
-    /(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/
+    /(?<!\d)(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/
   );
   if (m) {
     let dia = parseInt(m[1], 10);
@@ -64,17 +122,33 @@ function extrairData(texto) {
       return { dia, mes, ano };
     }
   }
-  m = t.match(
-    /(\d{1,2})\s+de\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*\s+(?:de\s+)?(\d{4})/i
-  );
-  if (m) {
-    const meses = {
-      jan: 0, fev: 1, mar: 2, abr: 3, mai: 4, jun: 5,
-      jul: 6, ago: 7, set: 8, out: 9, nov: 10, dez: 11,
-    };
-    const mes = meses[m[2].toLowerCase().slice(0, 3)];
-    return { dia: parseInt(m[1], 10), mes, ano: parseInt(m[3], 10) };
+  const meses = { jan: 0, fev: 1, mar: 2, abr: 3, mai: 4, jun: 5, jul: 6, ago: 7, set: 8, out: 9, nov: 10, dez: 11 };
+  const hoje = new Date();
+  const comAno = (dia, mes, anoTxt) => {
+    if (anoTxt) return { dia, mes, ano: parseInt(anoTxt, 10) };
+    let ano = hoje.getFullYear();
+    if (new Date(ano, mes, dia) > new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 2)) ano -= 1;
+    return { dia, mes, ano };
+  };
+  // "12 OUT 2026", "12 out. 2026", "12 de outubro de 2026", "12 out às 14:32"
+  const reMes = /(?<![\d.,])(\d{1,2})\s*(?:de\s+)?(janeiro|jan|fevereiro|fev|março|marco|mar|abril|abr|maio|mai|junho|jun|julho|jul|agosto|ago|setembro|set|outubro|out|novembro|nov|dezembro|dez)\b\.?(?:\s*(?:de\s+)?(\d{4}))?/gi;
+  for (const mm of t.matchAll(reMes)) {
+    const dia = parseInt(mm[1], 10);
+    if (dia >= 1 && dia <= 31) return comAno(dia, meses[mm[2].toLowerCase().slice(0, 3).replace("ç", "c")], mm[3]);
   }
+  // "12/10 às 14:32" (sem ano, com hora)
+  m = t.match(/(?<![\d\/])(\d{1,2})\/(\d{1,2})(?!\s*[\/\-.]\s*\d)(?=\s*(?:às|as|-|,)?\s*\d{1,2}:\d{2})/i);
+  if (m) {
+    const dia = parseInt(m[1], 10);
+    const mes = parseInt(m[2], 10) - 1;
+    if (dia >= 1 && dia <= 31 && mes >= 0 && mes <= 11) return comAno(dia, mes);
+  }
+  // "hoje" / "ontem"
+  if (/\bontem\b/i.test(t)) {
+    const d = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 1);
+    return { dia: d.getDate(), mes: d.getMonth(), ano: d.getFullYear() };
+  }
+  if (/\bhoje\b/i.test(t)) return { dia: hoje.getDate(), mes: hoje.getMonth(), ano: hoje.getFullYear() };
   return null;
 }
 
@@ -82,8 +156,15 @@ function extrairParcelas(texto) {
   const raw = String(texto || "");
   const low = raw.toLowerCase();
 
+  // 0) Por extenso: "3 parcelas de R$ 100", "em 3 vezes sem juros"
+  let m = low.match(/(?<![\d.,])(\d{1,2})\s*(?:vezes|parcelas?)\b/);
+  if (m) {
+    const total = parseInt(m[1], 10);
+    if (total >= 2 && total <= 48) return { atual: 1, total, fonte: "extenso" };
+  }
+
   // 1) Explícito: "em 10x" / "parcelado em 10 x"
-  let m = low.match(/(?:em|parcelad[oa]s?\s+em)\s*(\d{1,2})\s*x\b/);
+  m = low.match(/(?:em|parcelad[oa]s?\s+em)\s*(\d{1,2})\s*x\b/);
   if (m) {
     const total = parseInt(m[1], 10);
     if (total >= 2 && total <= 48) return { atual: 1, total, fonte: "em_nx" };
@@ -117,13 +198,16 @@ function extrairParcelas(texto) {
     const atual = parseInt(fm[1], 10);
     const total = parseInt(fm[2], 10);
     const after = low.slice(fm.index + fm[0].length, fm.index + fm[0].length + 6);
+    // "05/11 às 14:32" é data com hora, não parcela
+    if (/^\s*(?:às|as|-|,)?\s*\d{1,2}:\d{2}/.test(low.slice(fm.index + fm[0].length, fm.index + fm[0].length + 14))) continue;
     // Data: 10/11/2026 ou 10/11/26
     if (/^\s*[\/\-.]\s*\d{2,4}\b/.test(after)) continue;
     // Data com ano já no match adjacente tratado acima
     if (!(total >= 2 && total <= 48 && atual >= 1 && atual <= total)) continue;
 
     const window = low.slice(Math.max(0, fm.index - 24), fm.index + fm[0].length + 12);
-    const nearParc = /parc|cart[aã]o|cr[eé]dito|\bx\b/.test(window);
+    // numa nota de Pix, "crédito" costuma ser nome de banco/cooperativa: só "parc" ou "x" contam
+    const nearParc = /\bpix\b/.test(low) ? /parc|\bx\b/.test(window) : /parc|cart[aã]o|cr[eé]dito|\bx\b/.test(window);
     const nearData = /\bdata\b|\bhora\b|emissão|emissao/.test(window);
     if (nearData && !nearParc) continue;
 
@@ -205,10 +289,13 @@ function detectarBanco(low, cartaoTxt) {
  * Evita classificar compra no crédito como PIX por causa de texto residual.
  */
 function detectarForma(low, funcaoTxt) {
-  const t = ((funcaoTxt || "") + " " + low).toLowerCase();
+  const t = ((funcaoTxt || "") + " " + semRuido(low)).toLowerCase();
+  const contextoCartao = /cart[aã]o|no cr[eé]dito|cr[eé]dito\s+(?:[aà]\s+vista|parcelado)|\bfinal\s*\d{4}|parcelad|fatura/.test(t);
+  // Pix escrito no comprovante só vira cartão se o texto falar de cartão de verdade
+  if (/\bpix\b|transfer[eê]ncia\s*instant|pagamento\s*instant/.test(t) && !contextoCartao) return "pix";
   if (
     /cr[eé]dito|compra no cr[eé]dito|fun[cç][aã]o\s*cr[eé]dito|cart[aã]o de cr[eé]dito|modalidade\s*cr[eé]dito/.test(t) ||
-    /\d{1,2}\s*x\b|parcelad|parcela\s*\d+\s*\/\s*\d+/.test(t)
+    /\b\d{1,2}\s*x\b|parcelad|parcela\s*\d+\s*\/\s*\d+/.test(t)
   ) {
     return "credito";
   }
@@ -226,7 +313,7 @@ function detectarForma(low, funcaoTxt) {
 function detectarDirecao(low) {
   const t = String(low || "").toLowerCase();
   if (
-    /pix\s*recebid|recebido\s*via\s*pix|voc[eê]\s*recebeu|entrada\s*via\s*pix|recebimento|valor\s*recebido|transfer[eê]ncia\s*recebid|cr[eé]dito\s*em\s*conta|depositado\s*na\s*sua\s*conta/.test(
+    /pix\s*recebid|recebido\s*via\s*pix|voc[eê]\s*recebeu|entrada\s*via\s*pix|recebimento|valor\s*recebido|transfer[eê]ncia\s*recebid|cr[eé]dito\s*em\s*conta|depositado\s*na\s*sua\s*conta|(?:ted|doc|pix|dep[oó]sito)\s*recebid|dep[oó]sito\s*(?:identificado|em\s*conta)|cr[eé]dito\s*de\s*sal[aá]rio|sal[aá]rio\s*(?:recebido|creditado)|\b(?:estorno|reembolso|devolu[cç][aã]o)\b/.test(
       t
     )
   ) {
@@ -249,7 +336,7 @@ function detectarDirecao(low) {
 function extrairValoresMonetarios(texto) {
   const encontrados = [];
   const re =
-    /r\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})|r\$\s*(\d+[.,]\d{2})|(\d{1,3}(?:\.\d{3})*,\d{2})|(\d+,\d{2})/gi;
+    /r\$\s*(\d{1,3}(?:[. ]\d{3})*,\d{2})|r\$\s*(\d+[.,]\d{2})|(?<![\d.,])(\d{1,3}(?:\.\d{3})*,\d{2})|(\d+,\d{2})/gi;
   let m;
   while ((m = re.exec(texto)) !== null) {
     const v = paraNumero(m[1] || m[2] || m[3] || m[4]);
@@ -273,14 +360,22 @@ function valorPreferencial(limpo, valores) {
     "Quantia",
   ];
   for (const lb of labels) {
-    const raw = campo(limpo, [lb]);
+    const raw = campo(limpo, [lb]) || campoProximaLinha(limpo, [lb]);
     if (raw) {
       const v = paraNumero(raw);
       if (v > 0) return v;
     }
   }
   if (!valores.length) return 0;
-  return [...valores].sort((a, b) => b.valor - a.valor)[0].valor;
+  // sem rótulo de valor: ignora linhas de saldo, limite, tarifa e juros antes de escolher o maior
+  const util = extrairValoresMonetarios(
+    limpo
+      .split("\n")
+      .filter((l) => !/\b(saldo|limite|tarifa|juros|iof|desconto|cashback|dispon[ií]vel)\b/i.test(l))
+      .join("\n")
+  );
+  const lista = util.length ? util : valores;
+  return [...lista].sort((a, b) => b.valor - a.valor)[0].valor;
 }
 
 function montarDescricao(limpo, forma, tipo, estabelecimento) {
@@ -378,7 +473,7 @@ export function parseLocal(texto) {
   ]);
   const cartaoTxt = campo(limpo, ["Cartão", "Cartao", "Final", "Cartão final"]);
   const funcaoTxt = campo(limpo, ["Função", "Funcao", "Tipo", "Modalidade", "Forma de pagamento"]);
-  const valorCampoRaw = campo(limpo, [
+  const rotulosValor = [
     "Valor",
     "Valor da transferência",
     "Valor do pagamento",
@@ -388,7 +483,8 @@ export function parseLocal(texto) {
     "Você pagou",
     "Você enviou",
     "Você recebeu",
-  ]);
+  ];
+  const valorCampoRaw = campo(limpo, rotulosValor) || campoProximaLinha(limpo, rotulosValor);
   const valorCampo = valorCampoRaw ? paraNumero(valorCampoRaw) : 0;
   const valores = extrairValoresMonetarios(limpo);
   const parcInfo = extrairParcelas(limpo);
@@ -402,7 +498,15 @@ export function parseLocal(texto) {
     parcelas = parcInfo.total;
   }
 
-  if (valorCampo && parcelas > 1) {
+  const porParcela = limpo.match(/(?<![\d.,])(\d{1,2})\s*(?:x|parcelas?|vezes)\s*(?:de\s*)?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/i);
+  if (porParcela && parcelas > 1 && parseInt(porParcela[1], 10) === parcelas) {
+    // o valor ao lado de "Nx" é a PARCELA; o total é o maior valor próximo de N × parcela
+    const p = paraNumero(porParcela[2]);
+    const alvo = p * parcelas;
+    const maiores = valores.map((v) => v.valor).filter((v) => v > p * 1.5);
+    valorTotal = maiores.length ? maiores.sort((a, b) => Math.abs(a - alvo) - Math.abs(b - alvo))[0] : alvo;
+    valorParcela = valorTotal / parcelas;
+  } else if (valorCampo && parcelas > 1) {
     // Fracao 3/10 no texto: valor do comprovante costuma ser a parcela
     if (parcInfo && parcInfo.fonte === "fracao") {
       valorParcela = valorCampo;
@@ -429,10 +533,15 @@ export function parseLocal(texto) {
 
   const forma = detectarForma(low, funcaoTxt);
   const banco = detectarBanco(low, cartaoTxt);
+  // palavras inteiras: antes "elo" era achado dentro de "Marcelo" e "pelo", e "crédito" dentro do nome do banco
+  const marcaCartao = /\bcart[aã]o\b|\b(?:visa|mastercard|master|elo|amex|hipercard)\b|\bcr[eé]dito\b/i.test(
+    semRuido(low) + " " + (funcaoTxt || "")
+  );
+  // pagar a fatura do cartão pelo app é saída da conta, não compra no cartão
+  const pagouFatura = /pagamento\s+(?:de|da)\s+fatura|fatura\s+paga|pagou\s+a\s+fatura/.test(low);
   const isCartao =
-    forma === "credito" ||
-    !!(parcInfo && parcelas > 1) ||
-    /cart[aã]o|visa|master|elo|cr[eé]dito/i.test(low + " " + (funcaoTxt || ""));
+    !pagouFatura &&
+    (forma === "credito" || !!(parcInfo && parcelas > 1) || (marcaCartao && forma !== "pix" && forma !== "debito"));
 
   const dir = detectarDirecao(low);
 
