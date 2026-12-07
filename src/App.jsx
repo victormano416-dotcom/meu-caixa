@@ -166,7 +166,7 @@ function useSalvo(chave, inicial) {
 /* ---------------- UI base ---------------- */
 
 const input = "w-full bg-white/[0.04] border border-white/10 rounded-2xl px-3.5 py-2.5 text-sm text-[#f3efe6] outline-none focus:border-amber-400/40 placeholder:text-neutral-600 backdrop-blur-sm";
-const btn = "bg-[#f3efe6] text-[#1a1408] font-semibold text-sm px-4 py-3 rounded-full hover:bg-white transition disabled:opacity-40 shadow-md shadow-black/20";
+const btn = "bg-gradient-to-b from-[#f0d78c] to-[#e8b84a] text-[#1a1408] font-semibold text-sm px-4 py-3 rounded-full hover:brightness-105 transition disabled:opacity-40 shadow-md shadow-amber-900/20";
 const btnSec = "text-neutral-400 hover:text-neutral-100 text-sm px-4 py-2 rounded-full border border-white/10 bg-white/5 transition-colors";
 const chip = (ativo) => `text-xs px-3.5 py-2 rounded-full border transition-colors whitespace-nowrap backdrop-blur-sm ${ativo ? "bg-white text-neutral-900 border-white" : "border-white/15 text-neutral-400 bg-white/5 hover:text-neutral-200"}`;
 const glass = "bg-neutral-900/50 backdrop-blur-xl border border-white/10 rounded-3xl shadow-2xl shadow-black/40";
@@ -180,6 +180,35 @@ function Campo({ label, children }) {
   );
 }
 
+/* Número em R$ que "sobe" até o valor (e acompanha quando o valor muda). Sem animação se o aparelho pede menos movimento. */
+function CountBrl({ v }) {
+  const alvo = Number.isFinite(v) ? v : 0;
+  const reduz = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [n, setN] = useState(reduz ? alvo : 0);
+  const de = useRef(reduz ? alvo : 0);
+  useEffect(() => {
+    if (reduz) {
+      de.current = alvo;
+      setN(alvo);
+      return undefined;
+    }
+    const ini = de.current;
+    const t0 = performance.now();
+    const dur = 800;
+    let raf = 0;
+    const passo = (t) => {
+      const p = Math.min(1, (t - t0) / dur);
+      const x = ini + (alvo - ini) * (1 - Math.pow(1 - p, 3));
+      de.current = x;
+      setN(x);
+      if (p < 1) raf = requestAnimationFrame(passo);
+    };
+    raf = requestAnimationFrame(passo);
+    return () => cancelAnimationFrame(raf);
+  }, [alvo, reduz]);
+  return <>{brl(n)}</>;
+}
+
 function Modal({ titulo, onFechar, children, hideHeader }) {
   useEffect(() => {
     const k = (e) => e.key === "Escape" && onFechar();
@@ -191,9 +220,9 @@ function Modal({ titulo, onFechar, children, hideHeader }) {
     };
   }, [onFechar]);
   return (
-    <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 pb-6 overflow-y-auto"
+    <div className="mc-modal-bg fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 pb-6 overflow-y-auto"
       onMouseDown={(e) => e.target === e.currentTarget && onFechar()}>
-      <div className={`${glass} w-full max-w-md relative mb-2`}>
+      <div className={`mc-modal-sheet ${glass} w-full max-w-md relative mb-2`}>
         {!hideHeader && (
           <div className="flex items-center justify-between px-5 pt-4 pb-2">
             <div className="w-10 h-1 rounded-full bg-white/20 mx-auto absolute left-1/2 -translate-x-1/2 top-2.5" />
@@ -287,25 +316,25 @@ function Inicio({ entradas, gastos, setGastos, cartoes, compras, setCompras, irP
       <div className="grid grid-cols-2 gap-3">
         <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3">
           <div className="text-xs text-neutral-500 mb-1">ENTRADAS</div>
-          <div className="text-lg font-semibold text-white">{brl(totalEntradas)}</div>
+          <div className="text-lg font-semibold text-white"><CountBrl v={totalEntradas} /></div>
         </div>
         <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3">
           <div className="text-xs text-neutral-500 mb-1">GASTOS FIXOS</div>
-          <div className="text-lg font-semibold text-neutral-100">{brl(totalFixos)}</div>
+          <div className="text-lg font-semibold text-neutral-100"><CountBrl v={totalFixos} /></div>
         </div>
         <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3">
           <div className="text-xs text-neutral-500 mb-1">GASTOS VARIÁVEIS</div>
-          <div className="text-lg font-semibold text-neutral-100">{brl(totalVariaveis)}</div>
+          <div className="text-lg font-semibold text-neutral-100"><CountBrl v={totalVariaveis} /></div>
         </div>
         <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3">
           <div className="text-xs text-neutral-500 mb-1">FATURA DO CARTÃO</div>
-          <div className="text-lg font-semibold text-white">{brl(faturaAtual)}</div>
+          <div className="text-lg font-semibold text-white"><CountBrl v={faturaAtual} /></div>
         </div>
       </div>
 
       <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3.5 flex items-center justify-between">
         <span className="text-sm text-neutral-300">Sobra do mês</span>
-        <span className={`text-xl font-semibold ${sobra < 0 ? "text-red-400" : "text-white"}`}>{brl(sobra)}</span>
+        <span className={`text-xl font-semibold ${sobra < 0 ? "text-red-400" : "text-white"}`}><CountBrl v={sobra} /></span>
       </div>
 
       <button onClick={() => irPara("monitoramento")}
@@ -331,7 +360,7 @@ function Inicio({ entradas, gastos, setGastos, cartoes, compras, setCompras, irP
           const area = `${line} L ${w} ${h} L 0 ${h} Z`;
           return (
             <div>
-              <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-28" preserveAspectRatio="none">
+              <svg viewBox={`0 0 ${w} ${h}`} className="mc-wipe w-full h-28" preserveAspectRatio="none">
                 <defs>
                   <linearGradient id="fatGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="rgba(255,255,255,0.45)" />
@@ -383,7 +412,7 @@ function Inicio({ entradas, gastos, setGastos, cartoes, compras, setCompras, irP
                           <span className="text-[10px] text-neutral-500">Vence dia {card.vencimento}</span>
                         ) : null}
                       </div>
-                      <span className="text-base font-semibold text-white">{brl(fat)}</span>
+                      <span className="text-base font-semibold text-white"><CountBrl v={fat} /></span>
                     </div>
                   </div>
                 </div>
@@ -424,7 +453,7 @@ function DonutChart({ linhas, total }) {
 
   return (
     <div className="relative mx-auto w-[168px] h-[168px]">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="mc-donut -rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth={stroke} />
         {slices.map((s) => (
           <circle
@@ -444,7 +473,7 @@ function DonutChart({ linhas, total }) {
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center rotate-0">
         <span className="text-[10px] uppercase tracking-widest text-neutral-500">Total</span>
-        <span className="mc-display text-lg font-semibold text-[#f3efe6] leading-tight">{brl(total)}</span>
+        <span className="mc-display text-lg font-semibold text-[#f3efe6] leading-tight"><CountBrl v={total} /></span>
       </div>
     </div>
   );
@@ -493,7 +522,7 @@ function Monitoramento({ gastos, compras }) {
                 </div>
                 <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden">
                   <div
-                    className="h-full rounded-full transition-all duration-500"
+                    className="mc-grow h-full rounded-full transition-all duration-500"
                     style={{
                       width: `${(l.valor / maior) * 100}%`,
                       background: `linear-gradient(90deg, ${COR_HEX[l.categoria] || "#a8a29e"}, ${COR_HEX[l.categoria] || "#a8a29e"}99)`,
@@ -635,7 +664,7 @@ function Cartoes({ cartoes, setCartoes, compras, setCompras }) {
                       </div>
 
                       <div className="h-1.5 bg-neutral-800 rounded-full overflow-hidden mb-1.5">
-                        <div className={`h-full rounded-full ${quitada ? "bg-white" : "bg-neutral-600"}`}
+                        <div className={`mc-grow h-full rounded-full ${quitada ? "bg-white" : "bg-neutral-600"}`}
                           style={{ width: `${Math.min(100, (pagas / c.parcelas) * 100)}%` }} />
                       </div>
 
@@ -1460,33 +1489,18 @@ function ModalRapido({ entradas, setEntradas, gastos, setGastos, cartoes, compra
 
   return (
     <Modal titulo="" onFechar={onFechar} hideHeader>
-      {/* OCR loading divertido */}
-      {(carregando || ocrProgresso != null) && (
-        <div className="mc-ocr-stage mb-4">
-          <div className="mc-ocr-scan" aria-hidden="true" />
-          <div className="relative z-[1] flex flex-col items-center text-center gap-1.5 py-2">
-            <div className="text-2xl" aria-hidden="true">{"🔎"}</div>
-            <p className="text-sm text-[#f3efe6] font-medium">Lendo comprovante…</p>
-            <p className="text-[11px] text-neutral-500">Caçando valor, data e parcelas</p>
-            <div className="mc-ocr-dots mt-1" aria-hidden="true">
-              <span /><span /><span />
-            </div>
-            <div className="w-full max-w-[220px] mc-ocr-track">
-              <div
-                className="mc-ocr-fill"
-                style={{ width: `${Math.max(8, Math.min(100, ocrProgresso ?? (carregando ? 18 : 0)))}%` }}
-              />
-            </div>
-            <span className="text-[11px] tabular-nums text-neutral-400">
-              {ocrProgresso != null ? `${ocrProgresso}%` : "preparando…"}
-            </span>
-          </div>
+      {/* chip OCR */}
+      {ocrProgresso != null && (
+        <div className="flex justify-center mb-3">
+          <span className="text-[11px] px-3 py-1 rounded-full bg-white/10 border border-white/15 text-neutral-300 backdrop-blur-md">
+            OCR {ocrProgresso}%
+          </span>
         </div>
       )}
-      {!carregando && ocrProgresso == null && preview && (
+      {ocrProgresso == null && preview && (
         <div className="flex justify-center mb-3">
-          <span className="text-[11px] px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-200/90 backdrop-blur-md">
-            ✓ Leitura pronta
+          <span className="text-[11px] px-3 py-1 rounded-full bg-white/10 border border-white/15 text-neutral-300 backdrop-blur-md">
+            OCR pronto
           </span>
         </div>
       )}
@@ -1772,34 +1786,20 @@ function FabBotao({ onClick }) {
     >
       <span className="mc-fab-ring" aria-hidden="true" />
       <span className="mc-fab relative flex h-full w-full items-center justify-center rounded-full pointer-events-none overflow-hidden">
+        {/* sparkle + plus */}
         <svg viewBox="0 0 48 48" className="h-8 w-8" aria-hidden="true">
-          <path d="M24 12v24M12 24h24" stroke="#1a1408" strokeWidth="3.2" strokeLinecap="round" />
+          <defs>
+            <linearGradient id="mcFabInk" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#2a1f0a" />
+              <stop offset="100%" stopColor="#1a1408" />
+            </linearGradient>
+          </defs>
+          <path d="M24 10v28M10 24h28" stroke="url(#mcFabInk)" strokeWidth="3.2" strokeLinecap="round" />
+          <circle cx="36" cy="12" r="1.6" fill="#2a1f0a" opacity="0.55" />
+          <circle cx="12" cy="34" r="1.2" fill="#2a1f0a" opacity="0.4" />
         </svg>
       </span>
     </button>
-  );
-}
-
-
-function SplashAbertura({ visivel, silent = false }) {
-  return (
-    <div className={`mc-splash${visivel ? "" : " out"}`} aria-hidden={!visivel}>
-      <div className="mc-splash-cosmos" aria-hidden="true" />
-      <div className="mc-splash-comet" aria-hidden="true" />
-      <div className="mc-splash-mark">
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path className="draw" d="M4 8h16M4 12h11M4 16h14" />
-          <circle className="fill-late" cx="18.5" cy="12" r="2.1" />
-        </svg>
-      </div>
-      {!silent && (
-        <>
-          <div className="mc-splash-title">Meu Caixa</div>
-          <div className="mc-splash-sub">Seu dinheiro, em ordem</div>
-        </>
-      )}
-      <div className="mc-splash-bar"><i /></div>
-    </div>
   );
 }
 
@@ -1817,11 +1817,6 @@ export default function App() {
   const [comprovanteAtivoId, setComprovanteAtivoId] = useState(null);
   const [perfil, setPerfil] = useSalvo("mc_perfil", { nome: "BANKAI", foto: "" });
   const [editPerfil, setEditPerfil] = useState(false);
-  const [splash, setSplash] = useState(true);
-  useEffect(() => {
-    const t = setTimeout(() => setSplash(false), 2200);
-    return () => clearTimeout(t);
-  }, []);
   const fotoInputRef = useRef(null);
 
   // evita fechar modal por ghost-click logo apos abrir
@@ -1952,7 +1947,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen text-[#f3efe6] relative">
-      <SplashAbertura visivel={splash} />
       <div className="mc-bg" aria-hidden="true" />
       <div className="mc-noise" aria-hidden="true" />
 
@@ -1981,15 +1975,17 @@ export default function App() {
         {/* abas no rodape */}
 
 
-        {aba === "inicio" && (
-          <Inicio entradas={entradas} gastos={gastos} setGastos={setGastos} cartoes={cartoes}
-            compras={compras} setCompras={setCompras} irPara={setAba} notificar={notificar} />
-        )}
-        {aba === "entradas" && <Entradas entradas={entradas} setEntradas={setEntradas} />}
-        {aba === "gastos" && <Gastos gastos={gastos} setGastos={setGastos} />}
-        {aba === "cartoes" && <Cartoes cartoes={cartoes} setCartoes={setCartoes} compras={compras} setCompras={setCompras} />}
-        {aba === "monitoramento" && <Monitoramento gastos={gastos} compras={compras} />}
-        {aba === "comprovantes" && <Comprovantes aoRevisar={abrirComprovanteNoRapido} notificar={notificar} />}
+        <div key={aba} className="mc-tab-in">
+          {aba === "inicio" && (
+            <Inicio entradas={entradas} gastos={gastos} setGastos={setGastos} cartoes={cartoes}
+              compras={compras} setCompras={setCompras} irPara={setAba} notificar={notificar} />
+          )}
+          {aba === "entradas" && <Entradas entradas={entradas} setEntradas={setEntradas} />}
+          {aba === "gastos" && <Gastos gastos={gastos} setGastos={setGastos} />}
+          {aba === "cartoes" && <Cartoes cartoes={cartoes} setCartoes={setCartoes} compras={compras} setCompras={setCompras} />}
+          {aba === "monitoramento" && <Monitoramento gastos={gastos} compras={compras} />}
+          {aba === "comprovantes" && <Comprovantes aoRevisar={abrirComprovanteNoRapido} notificar={notificar} />}
+        </div>
       </div>
 
       <FabBotao onClick={abrirRapido} />
@@ -2015,8 +2011,15 @@ export default function App() {
       )}
 
       {aviso && (
-        <div className="fixed bottom-24 right-5 md:right-8 z-50 bg-neutral-800 border border-neutral-700 text-neutral-100 text-sm px-4 py-2.5 rounded-lg shadow-lg">
-          {aviso}
+        <div className="mc-toast fixed bottom-24 right-5 md:right-8 z-50 bg-neutral-800 border border-neutral-700 text-neutral-100 text-sm px-4 py-2.5 rounded-lg shadow-lg flex items-center gap-2">
+          {/^(n[ãa]o|erro|falha)/i.test(aviso) ? (
+            <span className="text-[#e8b84a] font-semibold" aria-hidden="true">!</span>
+          ) : (
+            <svg viewBox="0 0 24 24" className="mc-check w-4 h-4 shrink-0" fill="none" stroke="#e8b84a" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M5 12.5l4.2 4.2L19 7" pathLength="1" />
+            </svg>
+          )}
+          <span>{aviso}</span>
         </div>
       )}
 
@@ -2074,8 +2077,8 @@ export default function App() {
             onClick={() => setAba(a.chave)}
             className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors ${
               aba === a.chave
-                ? "bg-[#f3efe6] text-[#1a1408] shadow-md shadow-black/30"
-                : "text-neutral-400 hover:text-neutral-200"
+                ? "bg-gradient-to-b from-[#f0d78c] to-[#e8b84a] text-[#1a1408] shadow-md shadow-amber-900/30"
+                : "text-neutral-400 hover:text-amber-100/80"
             }`}
             title={a.nome}
           >
