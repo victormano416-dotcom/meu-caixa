@@ -143,14 +143,8 @@ html, body {
   --mc-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-/* ---------- tela de entrada ---------- */
-@property --mc-r {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 0%;
-}
+/* ---------- tela de entrada (creme + sage, sem dourado) ---------- */
 .mc-splash {
-  --mc-r: 0%;
   position: fixed;
   inset: 0;
   z-index: 300;
@@ -158,136 +152,212 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  background: #0c0b09;
   overflow: hidden;
-  background:
-    radial-gradient(ellipse 70% 46% at 50% 42%, rgba(232, 184, 74, 0.22), transparent 62%),
-    #0c0b09;
-  /* a tela se abre em círculo (íris) revelando o app; onde não há suporte, só some suave */
-  -webkit-mask-image: radial-gradient(circle at 50% 44%, transparent var(--mc-r), #000 calc(var(--mc-r) + 0.6%));
-  mask-image: radial-gradient(circle at 50% 44%, transparent var(--mc-r), #000 calc(var(--mc-r) + 0.6%));
-  animation: mc-iris 0.8s cubic-bezier(0.65, 0, 0.35, 1) 2.78s both;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.mc-splash.is-skip {
-  -webkit-mask-image: none;
-  mask-image: none;
-  animation: mc-splash-fade 0.3s ease both;
+.mc-splash-out {
+  animation: mc-splash-leave 0.55s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
 }
-@keyframes mc-iris {
-  0% { --mc-r: 0%; opacity: 1; }
-  65% { opacity: 1; }
-  100% { --mc-r: 150%; opacity: 0; visibility: hidden; }
+@keyframes mc-splash-leave {
+  to {
+    opacity: 0;
+    transform: scale(1.03);
+    filter: blur(8px);
+    visibility: hidden;
+  }
 }
-@keyframes mc-splash-fade { to { opacity: 0; visibility: hidden; } }
 
-.mc-logo { width: 176px; height: 176px; overflow: visible; position: relative; }
-
-/* poeira dourada subindo */
-.mc-poeira { position: absolute; inset: 0; pointer-events: none; }
-.mc-poeira i {
+.mc-splash-veil {
   position: absolute;
-  bottom: 18%;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 40%, rgba(143, 173, 138, 0.14), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 80% 85%, rgba(243, 239, 230, 0.06), transparent 55%),
+    #0c0b09;
+  animation: mc-veil 1.2s ease both;
+}
+@keyframes mc-veil {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.mc-splash-glow {
+  position: absolute;
+  width: 280px;
+  height: 280px;
+  left: 50%;
+  top: 42%;
+  translate: -50% -50%;
   border-radius: 50%;
-  background: #e8b84a;
-  box-shadow: 0 0 8px rgba(232, 184, 74, 0.9);
-  animation: mc-poeira 3s ease-out backwards;
+  background: radial-gradient(circle, rgba(243, 239, 230, 0.16) 0%, transparent 68%);
+  filter: blur(8px);
+  animation: mc-glow-pulse 2s ease-in-out infinite alternate;
+  pointer-events: none;
 }
-@keyframes mc-poeira {
-  0% { opacity: 0; translate: 0 24px; }
-  25% { opacity: 0.85; }
-  100% { opacity: 0; translate: 0 -170px; }
+@keyframes mc-glow-pulse {
+  from { opacity: 0.55; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1.08); }
 }
 
-.mc-glow { transform-box: fill-box; transform-origin: center; animation: mc-glow 1s ease-out 1.65s backwards; }
-@keyframes mc-glow { from { opacity: 0; scale: 0.5; } 45% { opacity: 1; scale: 1.2; } }
+.mc-splash-core {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 20px;
+  z-index: 1;
+}
 
-/* aro de luz que se desenha em volta */
-.mc-aro {
+.mc-splash-rings {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mc-splash-rings span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(243, 239, 230, 0.28);
+  opacity: 0;
+  animation: mc-ring-out 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.mc-splash-rings span:nth-child(1) { animation-delay: 0.7s; }
+.mc-splash-rings span:nth-child(2) { animation-delay: 0.95s; }
+.mc-splash-rings span:nth-child(3) { animation-delay: 1.2s; }
+@keyframes mc-ring-out {
+  0% { opacity: 0.6; transform: scale(0.45); }
+  100% { opacity: 0; transform: scale(1.7); }
+}
+
+.mc-splash-badge {
+  position: relative;
+  z-index: 2;
+  width: 84px;
+  height: 84px;
+  border-radius: 26px;
+  display: grid;
+  place-items: center;
+  color: #f3efe6;
+  background: rgba(243, 239, 230, 0.07);
+  border: 1px solid rgba(243, 239, 230, 0.18);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+  animation: mc-badge 0.85s cubic-bezier(0.34, 1.4, 0.64, 1) 0.15s both;
+}
+@keyframes mc-badge {
+  from {
+    opacity: 0;
+    transform: scale(0.5) translateY(12px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+
+.mc-s-path {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
+  animation: mc-draw 0.8s ease 0.4s forwards;
+}
+.mc-s-path-late {
+  animation-delay: 0.7s;
+  animation-duration: 0.55s;
+}
+@keyframes mc-draw {
+  to { stroke-dashoffset: 0; }
+}
+.mc-s-dot {
+  opacity: 0;
   transform-box: fill-box;
   transform-origin: center;
-  animation: mc-draw 1.1s ease 0.15s forwards, mc-giro 6s linear 0.15s infinite;
-  opacity: 0.55;
+  animation: mc-dot 0.4s cubic-bezier(0.34, 1.5, 0.64, 1) 1s forwards;
 }
-@keyframes mc-draw { to { stroke-dashoffset: 0; } }
-@keyframes mc-giro { to { rotate: 360deg; } }
-
-.mc-box-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: mc-draw 0.8s ease 0.25s forwards; }
-
-/* a caixa "engole" cada moeda: três apertinhos, um por moeda */
-.mc-box {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: mc-box-gulp 0.9s var(--mc-ease) 0.9s;
-}
-@keyframes mc-box-gulp {
-  0%, 20%, 39%, 59%, 78%, 100% { scale: 1; }
-  8% { scale: 1.07 0.93; }
-  47% { scale: 1.07 0.93; }
-  86% { scale: 1.1 0.9; }
+@keyframes mc-dot {
+  from { opacity: 0; transform: scale(0); }
+  to { opacity: 1; transform: scale(1); }
 }
 
-/* três moedas caindo, girando, uma depois da outra */
-.mc-coin { transform-box: fill-box; transform-origin: center; opacity: 0; animation: mc-coin-drop 0.85s cubic-bezier(0.45, 0, 0.9, 0.6) both; }
-.mc-coin-0 { animation-delay: 0.4s; }
-.mc-coin-1 { animation-delay: 0.75s; }
-.mc-coin-2 { animation-delay: 1.1s; }
-@keyframes mc-coin-drop {
-  0% { transform: translateY(-90px) scaleX(1); opacity: 0; }
-  10% { opacity: 1; }
-  28% { transform: translateY(-38px) scaleX(0.15); }
-  50% { transform: translateY(8px) scaleX(1); }
-  72% { transform: translateY(48px) scaleX(0.2); }
-  100% { transform: translateY(104px) scaleX(1); opacity: 1; }
-}
-
-/* explosão quando a última moeda entra */
-.mc-ring { transform-box: fill-box; transform-origin: center; animation: mc-ring 0.8s ease-out 1.68s backwards; }
-.mc-ring-2 { animation-delay: 1.82s; }
-@keyframes mc-ring { from { opacity: 0.95; scale: 0.4; } to { opacity: 0; scale: 4; } }
-.mc-spark { transform-box: fill-box; transform-origin: center; animation: mc-spark 0.95s ease-out 1.7s backwards; }
-@keyframes mc-spark {
-  0% { opacity: 0; scale: 0; translate: 0 0; }
-  22% { opacity: 1; scale: 1.4; }
-  100% { opacity: 0; scale: 0.3; translate: var(--dx) var(--dy); }
-}
-
-/* contador de R$ que vira o nome */
-.mc-swap { display: grid; justify-items: center; align-items: center; min-height: 44px; }
-.mc-swap > * { grid-area: 1 / 1; }
-.mc-splash-valor {
-  font-size: 30px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: #f0d78c;
-  text-shadow: 0 0 18px rgba(232, 184, 74, 0.45);
-  animation: mc-valor-in 0.45s var(--mc-ease) 0.4s backwards, mc-valor-out 0.4s ease 1.72s forwards;
-}
-@keyframes mc-valor-in { from { opacity: 0; translate: 0 12px; filter: blur(5px); } }
-@keyframes mc-valor-out { to { opacity: 0; translate: 0 -14px; filter: blur(6px); } }
-
-.mc-splash-word {
+.mc-splash-title {
+  z-index: 1;
+  margin: 0;
   display: flex;
-  font-size: 38px;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(30px, 8vw, 40px);
   font-weight: 600;
+  letter-spacing: -0.03em;
+  color: #f3efe6;
   line-height: 1;
-  color: var(--mc-ink);
-  white-space: pre;
 }
-.mc-splash-word span { display: inline-block; animation: mc-letter 0.6s var(--mc-ease) calc(1.8s + var(--i) * 55ms) backwards; }
-.mc-splash-word .mc-ouro {
-  background: linear-gradient(110deg, #c9892d 0%, #f6e3a1 40%, #e8b84a 55%, #c9892d 100%);
-  background-size: 250% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: mc-letter 0.6s var(--mc-ease) calc(1.8s + var(--i) * 55ms) backwards, mc-brilho 1.1s ease-in-out 2.45s;
+.mc-splash-title span {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(16px);
+  animation: mc-letter 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) calc(0.95s + var(--i) * 0.04s) forwards;
 }
-@keyframes mc-letter { from { opacity: 0; translate: 0 18px; filter: blur(6px); } }
-@keyframes mc-brilho { from { background-position: 130% 0; } to { background-position: -30% 0; } }
+@keyframes mc-letter {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 
-/* enquanto a tela de entrada roda, o app por trás espera (e anima ao entrar) */
+.mc-splash-sub {
+  z-index: 1;
+  margin: 12px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #9a958b;
+  opacity: 0;
+  animation: mc-sub 0.7s ease 1.35s forwards;
+}
+@keyframes mc-sub {
+  from { opacity: 0; filter: blur(6px); transform: translateY(6px); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+}
+
+.mc-splash-bar {
+  z-index: 1;
+  margin-top: 28px;
+  width: 88px;
+  height: 2px;
+  border-radius: 99px;
+  background: rgba(243, 239, 230, 0.1);
+  overflow: hidden;
+  opacity: 0;
+  animation: mc-sub 0.5s ease 1.5s forwards;
+}
+.mc-splash-bar > i {
+  display: block;
+  height: 100%;
+  width: 45%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, #f3efe6, transparent);
+  animation: mc-bar 1s ease-in-out 1.55s infinite;
+}
+@keyframes mc-bar {
+  0% { transform: translateX(-130%); }
+  100% { transform: translateX(260%); }
+}
+
+.mc-splash-skip {
+  position: absolute;
+  bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  margin: 0;
+  font-size: 11px;
+  color: rgba(154, 149, 139, 0.65);
+  opacity: 0;
+  animation: mc-sub 0.5s ease 1.8s forwards;
+  z-index: 1;
+}
+
 html.mc-splashing #root *:not(.mc-splash, .mc-splash *) { animation-play-state: paused !important; }
 
 /* ---------- troca de abas: a tela sobe e os blocos entram em sequência ---------- */
