@@ -143,7 +143,7 @@ html, body {
   --mc-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-/* ---------- tela de entrada ---------- */
+/* ---------- tela de entrada (creme / frio, sem dourado) ---------- */
 .mc-splash {
   position: fixed;
   inset: 0;
@@ -152,103 +152,228 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  background:
-    radial-gradient(ellipse 70% 50% at 50% 42%, rgba(232, 184, 74, 0.2), transparent 62%),
-    #0c0b09;
-  animation: mc-splash-out 0.55s var(--mc-ease) 2.15s both;
+  gap: 0;
+  background: #080807;
+  overflow: hidden;
+  animation: mc-splash-out 0.65s var(--mc-ease) 2.45s both;
+  cursor: pointer;
 }
-.mc-splash.is-skip { animation: mc-splash-out 0.3s ease both; }
+.mc-splash.is-skip {
+  animation: mc-splash-out 0.28s ease both;
+}
 @keyframes mc-splash-out {
-  to { opacity: 0; transform: scale(1.06); filter: blur(6px); visibility: hidden; }
+  to {
+    opacity: 0;
+    transform: scale(1.04);
+    filter: blur(10px);
+    visibility: hidden;
+  }
 }
 
-.mc-logo { width: 168px; height: 168px; overflow: visible; }
-
-.mc-glow {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: mc-glow 0.9s ease-out 1.3s backwards;
+.mc-splash-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
-@keyframes mc-glow { from { opacity: 0; scale: 0.6; } 50% { opacity: 1; scale: 1.15; } }
+.mc-splash-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(48px);
+  opacity: 0;
+  animation: mc-orb-in 1.2s var(--mc-ease) 0.1s forwards;
+}
+.mc-splash-orb-a {
+  width: 55vmax;
+  height: 55vmax;
+  left: -15%;
+  top: -10%;
+  background: rgba(143, 173, 138, 0.22);
+}
+.mc-splash-orb-b {
+  width: 45vmax;
+  height: 45vmax;
+  right: -12%;
+  bottom: 5%;
+  background: rgba(243, 239, 230, 0.1);
+  animation-delay: 0.25s;
+}
+@keyframes mc-orb-in {
+  from { opacity: 0; transform: scale(0.7); }
+  to { opacity: 1; transform: scale(1); }
+}
 
-.mc-box-line {
+.mc-splash-sweep {
+  position: absolute;
+  top: -20%;
+  left: -30%;
+  width: 40%;
+  height: 140%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(243, 239, 230, 0.06) 45%,
+    rgba(243, 239, 230, 0.14) 50%,
+    rgba(243, 239, 230, 0.06) 55%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  animation: mc-sweep 1.4s var(--mc-ease) 0.35s both;
+}
+@keyframes mc-sweep {
+  from { transform: skewX(-18deg) translateX(0); opacity: 0; }
+  20% { opacity: 1; }
+  to { transform: skewX(-18deg) translateX(280%); opacity: 0.4; }
+}
+
+.mc-splash-stage {
+  position: relative;
+  width: 160px;
+  height: 160px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 22px;
+}
+
+.mc-splash-ripple {
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+  border: 1px solid rgba(243, 239, 230, 0.35);
+  opacity: 0;
+  animation: mc-ripple 1.5s var(--mc-ease) backwards;
+}
+.mc-splash-ripple.r1 { animation-delay: 0.85s; }
+.mc-splash-ripple.r2 { animation-delay: 1.05s; }
+.mc-splash-ripple.r3 { animation-delay: 1.25s; }
+@keyframes mc-ripple {
+  0% { opacity: 0.7; transform: scale(0.55); }
+  100% { opacity: 0; transform: scale(1.85); }
+}
+
+.mc-splash-mark {
+  position: relative;
+  z-index: 1;
+  width: 88px;
+  height: 88px;
+  border-radius: 28px;
+  display: grid;
+  place-items: center;
+  color: #f3efe6;
+  background: rgba(243, 239, 230, 0.06);
+  border: 1px solid rgba(243, 239, 230, 0.16);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.25) inset,
+    0 24px 48px rgba(0, 0, 0, 0.45);
+  animation: mc-mark-in 0.9s var(--mc-spring) 0.2s both;
+}
+@keyframes mc-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.55) rotate(-12deg);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+    filter: blur(0);
+  }
+}
+
+.mc-splash-stroke {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: mc-draw 0.8s ease 0.1s forwards;
+  animation: mc-draw-path 0.85s ease 0.45s forwards;
 }
-@keyframes mc-draw { to { stroke-dashoffset: 0; } }
-
-.mc-box {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: mc-box-pop 0.5s var(--mc-spring) 1.32s;
+.mc-splash-slot {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: mc-draw-path 0.55s ease 0.75s forwards;
 }
-@keyframes mc-box-pop { 40% { scale: 1.07 0.94; } 100% { scale: 1; } }
-
-.mc-coin {
-  transform-box: fill-box;
+.mc-splash-dot {
+  opacity: 0;
   transform-origin: center;
-  animation: mc-coin-drop 0.95s cubic-bezier(0.45, 0, 0.9, 0.6) 0.45s both;
+  animation: mc-dot-pop 0.45s var(--mc-spring) 1.05s forwards;
 }
-@keyframes mc-coin-drop {
-  0% { transform: translateY(-80px) scaleX(1); opacity: 0; }
-  12% { opacity: 1; }
-  28% { transform: translateY(-35px) scaleX(0.15); }
-  50% { transform: translateY(6px) scaleX(1); }
-  72% { transform: translateY(45px) scaleX(0.2); }
-  100% { transform: translateY(100px) scaleX(1); opacity: 1; }
+@keyframes mc-draw-path {
+  to { stroke-dashoffset: 0; }
 }
-
-.mc-ring {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: mc-ring 0.75s ease-out 1.34s backwards;
-}
-@keyframes mc-ring { from { opacity: 0.9; scale: 0.4; } to { opacity: 0; scale: 3.4; } }
-
-.mc-spark {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: mc-spark 0.85s ease-out 1.38s backwards;
-}
-@keyframes mc-spark {
-  0% { opacity: 0; scale: 0; translate: 0 0; }
-  25% { opacity: 1; scale: 1.3; }
-  100% { opacity: 0; scale: 0.3; translate: var(--dx) var(--dy); }
+@keyframes mc-dot-pop {
+  from { opacity: 0; transform: scale(0); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .mc-splash-word {
   display: flex;
-  font-size: 34px;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(28px, 7vw, 36px);
   font-weight: 600;
   line-height: 1;
-  color: var(--mc-ink);
+  color: #f3efe6;
+  letter-spacing: -0.03em;
   white-space: pre;
 }
 .mc-splash-word span {
   display: inline-block;
-  animation: mc-letter 0.55s var(--mc-ease) calc(1.25s + var(--i) * 50ms) backwards;
+  opacity: 0;
+  transform: translateY(18px) rotateX(40deg);
+  animation: mc-letter 0.55s var(--mc-spring) calc(1.1s + var(--i) * 0.045s) forwards;
 }
-.mc-splash-word .mc-ouro {
-  background: linear-gradient(135deg, #f0d78c, #e8b84a 55%, #c9892d);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+@keyframes mc-letter {
+  to {
+    opacity: 1;
+    transform: translateY(0) rotateX(0);
+  }
 }
-@keyframes mc-letter { from { opacity: 0; translate: 0 16px; filter: blur(6px); } }
 
-.mc-splash-line {
-  width: 120px;
+.mc-splash-tag {
+  margin: 10px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #8a857c;
+  opacity: 0;
+  animation: mc-tag 0.7s var(--mc-ease) 1.55s forwards;
+}
+@keyframes mc-tag {
+  from { opacity: 0; filter: blur(8px); transform: translateY(6px); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+}
+
+.mc-splash-progress {
+  margin-top: 28px;
+  width: 96px;
   height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent, #e8b84a, transparent);
-  transform-origin: center;
-  animation: mc-line 1.9s var(--mc-ease) 0.2s backwards;
+  border-radius: 999px;
+  background: rgba(243, 239, 230, 0.1);
+  overflow: hidden;
+  opacity: 0;
+  animation: mc-tag 0.5s ease 1.65s forwards;
 }
-@keyframes mc-line { from { scale: 0 1; opacity: 0; } }
+.mc-splash-progress > i {
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, #f3efe6, transparent);
+  animation: mc-bar 1.1s ease-in-out 1.7s infinite;
+}
+@keyframes mc-bar {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(280%); }
+}
 
-/* enquanto a tela de entrada roda, o app por trás espera (e anima ao entrar) */
+.mc-splash-hint {
+  position: absolute;
+  bottom: max(28px, env(safe-area-inset-bottom));
+  margin: 0;
+  font-size: 11px;
+  color: rgba(154, 149, 139, 0.7);
+  opacity: 0;
+  animation: mc-tag 0.6s ease 2s forwards;
+}
+
 html.mc-splashing #root *:not(.mc-splash, .mc-splash *) { animation-play-state: paused !important; }
 
 /* ---------- troca de abas: a tela sobe e os blocos entram em sequência ---------- */
