@@ -625,63 +625,419 @@ function DonutChart({ linhas, total }) {
   );
 }
 
-function Monitoramento({ gastos, compras }) {
-  const mesAtual = hoje();
-  const mapa = totaisPorCategoria(gastos, compras, mesAtual);
+function resumoFinanceiroMes(entradas, gastos, compras, alvo) {
+  const entradasMes = entradas.filter((e) => contaNesteMes(e, alvo));
+  const totalEntradas = entradasMes.reduce((s, e) => s + (Number(e.valor) || 0), 0);
+  const gastosMes = gastos.filter((g) => contaNesteMes(g, alvo));
+  const fixos = gastosMes.filter((g) => g.tipo === "Fixo");
+  const variaveis = gastosMes.filter((g) => g.tipo === "Variável");
+  const totalFixos = fixos.reduce((s, g) => s + (Number(g.valor) || 0), 0);
+  const totalVariaveis = variaveis.reduce((s, g) => s + (Number(g.valor) || 0), 0);
+  const fatura = faturaDoMes(compras, alvo);
+  const parcelas = [];
+  compras.forEach((c) => {
+    const n = parcelaNoMes(c, alvo);
+    if (!n) return;
+    parcelas.push({
+      id: c.id,
+      descricao: c.descricao || "Compra",
+      cartaoId: c.cartaoId,
+      parcela: n,
+      totalParcelas: c.parcelas,
+      valor: (Number(c.valorTotal) || 0) / (Number(c.parcelas) || 1),
+      categoria: c.categoria,
+    });
+  });
+  const saida = totalFixos + totalVariaveis + fatura;
+  return {
+    alvo,
+    totalEntradas,
+    totalFixos,
+    totalVariaveis,
+    fatura,
+    saida,
+    sobra: totalEntradas - saida,
+    entradasMes,
+    fixos,
+    variaveis,
+    parcelas,
+    temDados: totalEntradas > 0 || saida > 0,
+  };
+}
+
+function BarraAno({ meses, campo, cor, max }) {
+  const h = 72;
+  const gap = 3;
+  const n = meses.length;
+  const barW = (100 - gap * (n - 1)) / n;
+  return (
+    <svg viewBox={`0 0 100 ${h}`} className="w-full h-24" preserveAspectRatio="none">
+      {meses.map((m, i) => {
+        const v = Math.max(0, Number(m[campo]) || 0);
+        const bh = max > 0 ? (v / max) * (h - 8) : 0;
+        const x = i * (barW + gap);
+        const y = h - bh;
+        return (
+          <rect
+            key={m.key}
+            x={x}
+            y={y}
+            width={barW}
+            height={Math.max(bh, v > 0 ? 1.2 : 0)}
+            rx={1.2}
+            fill={cor}
+            opacity={v > 0 ? 0.9 : 0.15}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+function Monitoramento({ entradas, gastos, compras, cartoes, pagamentos, ocultarSaldos }) {
+  const agora = hoje();
+  const [ano, setAno] = useState(agora.ano);
+  const [mesSel, setMesSel] = useState(agora.mes);
+
+  const alvo = { ano, mes: mesSel };
+  const resumo = resumoFinanceiroMes(entradas, gastos, compras, alvo);
+  const mapa = totaisPorCategoria(gastos, compras, alvo);
   const linhas = CATEGORIAS.map((c) => ({ categoria: c, valor: mapa[c] || 0 })).filter((l) => l.valor > 0)
     .sort((a, b) => b.valor - a.valor);
-  const total = linhas.reduce((s, l) => s + l.valor, 0);
-  const maior = Math.max(1, ...linhas.map((l) => l.valor));
+  const totalCat = linhas.reduce((s, l) => s + l.valor, 0);
+  const maiorCat = Math.max(1, ...linhas.map((l) => l.valor));
+
+  const mesesAno = Array.from({ length: 12 }, (_, mes) => {
+    const r = resumoFinanceiroMes(entradas, gastos, compras, { ano, mes });
+    return {
+      key: `${ano}-${mes}`,
+      mes,
+      nome: MESES[mes],
+      ...r,
+    };
+  });
+  const maxSaida = Math.max(1, ...mesesAno.map((m) => m.saida));
+  const maxEntrada = Math.max(1, ...mesesAno.map((m) => m.totalEntradas));
+  const anoEntradas = mesesAno.reduce((s, m) => s + m.totalEntradas, 0);
+  const anoSaidas = mesesAno.reduce((s, m) => s + m.saida, 0);
+  const anoFixos = mesesAno.reduce((s, m) => s + m.totalFixos, 0);
+  const anoVar = mesesAno.reduce((s, m) => s + m.totalVariaveis, 0);
+  const anoFaturas = mesesAno.reduce((s, m) => s + m.fatura, 0);
+  const anoSobra = anoEntradas - anoSaidas;
+
+  const kMes = chaveMes(alvo);
+  const mapaPago = pagamentos?.[kMes] || {};
+  const contas = montarContasDoMes({ gastos, cartoes, compras, alvo });
+  const nomeCartao = (id) => cartoes.find((c) => c.id === id)?.nome || "Cartão";
+
+  const anosDisponiveis = (() => {
+    const set = new Set([agora.ano]);
+    [...entradas, ...gastos, ...compras].forEach((x) => {
+      if (x?.ano) set.add(x.ano);
+      if (x?.recorrente) set.add(agora.ano);
+    });
+    // anos com pagamentos registrados
+    Object.keys(pagamentos || {}).forEach((k) => {
+      const y = parseInt(String(k).slice(0, 4), 10);
+      if (y) set.add(y);
+    });
+    return [...set].sort((a, b) => b - a);
+  })();
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="mc-display text-2xl font-semibold text-[#f3efe6]">Monitoramento</h2>
-        <p className="text-sm text-neutral-500 mt-0.5">Onde seu dinheiro está indo · {rotuloLongo(mesAtual)}</p>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="mc-display text-2xl font-semibold text-[#f3efe6]">Monitoramento</h2>
+          <p className="text-sm text-neutral-500 mt-0.5">Histórico mensal e visão do ano</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" className={btnSec + " px-3 py-1.5"} onClick={() => setAno((y) => y - 1)}>←</button>
+          <select
+            className={input + " w-auto py-1.5 px-3"}
+            value={ano}
+            onChange={(e) => setAno(Number(e.target.value))}
+          >
+            {[ano + 1, ...anosDisponiveis, ano - 1].filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => b - a).map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+          <button type="button" className={btnSec + " px-3 py-1.5"} onClick={() => setAno((y) => y + 1)}>→</button>
+        </div>
       </div>
 
-      {!linhas.length ? (
-        <Vazio texto="Nenhum gasto registrado ainda este mês." />
-      ) : (
-        <>
-          <div className="mc-card rounded-3xl p-5 flex flex-col items-center gap-4">
-            <DonutChart linhas={linhas} total={total} />
-            <div className="flex flex-wrap justify-center gap-2">
-              {linhas.slice(0, 6).map((l) => (
-                <span key={l.categoria} className="inline-flex items-center gap-1.5 text-[11px] text-neutral-300 bg-white/5 border border-white/10 rounded-full px-2.5 py-1">
-                  <span className="w-2 h-2 rounded-full" style={{ background: COR_HEX[l.categoria] || "#a8a29e" }} />
-                  {l.categoria}
-                </span>
-              ))}
-            </div>
+      {/* Resumo anual */}
+      <div className="mc-card rounded-3xl p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-[#f3efe6]">Ano {ano}</h3>
+          <span className={`text-sm font-medium ${anoSobra < 0 ? "text-red-400" : "text-emerald-300/90"}`}>
+            Sobra <Money v={anoSobra} ocultar={ocultarSaldos} animar={false} />
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 text-sm">
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2">
+            <div className="text-[10px] uppercase tracking-wide text-neutral-500">Entrou</div>
+            <div className="font-semibold text-neutral-100"><Money v={anoEntradas} ocultar={ocultarSaldos} animar={false} /></div>
           </div>
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2">
+            <div className="text-[10px] uppercase tracking-wide text-neutral-500">Saiu</div>
+            <div className="font-semibold text-neutral-100"><Money v={anoSaidas} ocultar={ocultarSaldos} animar={false} /></div>
+          </div>
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2">
+            <div className="text-[10px] uppercase tracking-wide text-neutral-500">Fixos</div>
+            <div className="font-medium text-neutral-200"><Money v={anoFixos} ocultar={ocultarSaldos} animar={false} /></div>
+          </div>
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2">
+            <div className="text-[10px] uppercase tracking-wide text-neutral-500">Variáveis</div>
+            <div className="font-medium text-neutral-200"><Money v={anoVar} ocultar={ocultarSaldos} animar={false} /></div>
+          </div>
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2 col-span-2">
+            <div className="text-[10px] uppercase tracking-wide text-neutral-500">Cartões (parcelas no ano)</div>
+            <div className="font-medium text-neutral-200"><Money v={anoFaturas} ocultar={ocultarSaldos} animar={false} /></div>
+          </div>
+        </div>
 
-          <div className="mc-card rounded-3xl p-4 space-y-4">
-            {linhas.map((l) => (
-              <div key={l.categoria}>
-                <div className="flex items-center justify-between mb-1.5 text-sm">
-                  <span className="flex items-center gap-2 text-[#f3efe6]">
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: COR_HEX[l.categoria] || "#a8a29e" }} />
-                    {l.categoria}
-                  </span>
-                  <span className="text-neutral-400 tabular-nums">{brl(l.valor)} · {((l.valor / total) * 100).toFixed(0)}%</span>
-                </div>
-                <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden">
-                  <div
-                    className="mc-grow h-full rounded-full transition-all duration-500"
-                    style={{
-                      width: `${(l.valor / maior) * 100}%`,
-                      background: `linear-gradient(90deg, ${COR_HEX[l.categoria] || "#a8a29e"}, ${COR_HEX[l.categoria] || "#a8a29e"}99)`,
-                      boxShadow: `0 0 12px ${(COR_HEX[l.categoria] || "#a8a29e")}55`,
-                    }}
-                  />
-                </div>
-              </div>
+        <div>
+          <div className="flex items-center justify-between text-[11px] text-neutral-500 mb-1">
+            <span>Saídas por mês</span>
+            <span className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-sm bg-sky-400/80 inline-block" /> Entradas</span>
+              <span className="inline-flex items-center gap-1"><i className="w-2 h-2 rounded-sm bg-[#c4bfb4] inline-block" /> Saídas</span>
+            </span>
+          </div>
+          <div className="space-y-1">
+            <BarraAno meses={mesesAno} campo="totalEntradas" cor="rgba(56,189,248,0.75)" max={Math.max(maxEntrada, maxSaida)} />
+            <BarraAno meses={mesesAno} campo="saida" cor="rgba(243,239,230,0.55)" max={Math.max(maxEntrada, maxSaida)} />
+          </div>
+          <div className="flex justify-between mt-1">
+            {mesesAno.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => setMesSel(m.mes)}
+                className={`text-[9px] px-0.5 py-0.5 rounded ${mesSel === m.mes ? "text-[#f3efe6] font-semibold" : "text-neutral-600"}`}
+              >
+                {m.nome}
+              </button>
             ))}
           </div>
-        </>
-      )}
-      <p className="text-xs text-neutral-600">Inclui gastos fixos, variáveis e parcelas de cartão deste mês.</p>
+        </div>
+      </div>
+
+      {/* Seletor rápido de mês */}
+      <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+        {mesesAno.map((m) => (
+          <button
+            key={m.key}
+            type="button"
+            onClick={() => setMesSel(m.mes)}
+            className={`shrink-0 rounded-full px-3 py-1.5 text-xs border transition ${
+              mesSel === m.mes
+                ? "bg-[#f3efe6] text-[#1a1408] border-transparent"
+                : m.temDados
+                  ? "border-white/15 text-neutral-300 bg-white/5"
+                  : "border-white/5 text-neutral-600"
+            }`}
+          >
+            {m.nome}
+          </button>
+        ))}
+      </div>
+
+      {/* Detalhe do mês */}
+      <div className="mc-card rounded-3xl p-4 space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-[#f3efe6]">{rotuloLongo(alvo)}</h3>
+          <p className="text-xs text-neutral-500">Entradas, saídas e cartões deste mês</p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2.5">
+            <div className="text-[10px] text-neutral-500">ENTRADAS</div>
+            <div className="text-base font-semibold"><Money v={resumo.totalEntradas} ocultar={ocultarSaldos} animar={false} /></div>
+          </div>
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2.5">
+            <div className="text-[10px] text-neutral-500">SAÍDAS</div>
+            <div className="text-base font-semibold"><Money v={resumo.saida} ocultar={ocultarSaldos} animar={false} /></div>
+          </div>
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2.5">
+            <div className="text-[10px] text-neutral-500">FIXOS</div>
+            <div className="text-sm font-medium"><Money v={resumo.totalFixos} ocultar={ocultarSaldos} animar={false} /></div>
+          </div>
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2.5">
+            <div className="text-[10px] text-neutral-500">VARIÁVEIS</div>
+            <div className="text-sm font-medium"><Money v={resumo.totalVariaveis} ocultar={ocultarSaldos} animar={false} /></div>
+          </div>
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2.5">
+            <div className="text-[10px] text-neutral-500">CARTÕES</div>
+            <div className="text-sm font-medium"><Money v={resumo.fatura} ocultar={ocultarSaldos} animar={false} /></div>
+          </div>
+          <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2.5">
+            <div className="text-[10px] text-neutral-500">SOBRA</div>
+            <div className={`text-sm font-semibold ${resumo.sobra < 0 ? "text-red-400" : "text-emerald-300/90"}`}>
+              <Money v={resumo.sobra} ocultar={ocultarSaldos} animar={false} />
+            </div>
+          </div>
+        </div>
+
+        {/* Entradas detalhe */}
+        <div>
+          <h4 className="text-xs uppercase tracking-wide text-neutral-500 mb-2">O que entrou</h4>
+          {!resumo.entradasMes.length ? (
+            <p className="text-sm text-neutral-600">Nenhuma entrada neste mês.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {resumo.entradasMes.map((e) => (
+                <li key={e.id} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="min-w-0 truncate text-neutral-200">
+                    {e.descricao || e.categoria}
+                    <span className="text-neutral-500"> · {e.recorrente ? `dia ${e.dia || "—"}` : "avulso"}</span>
+                  </span>
+                  <span className="tabular-nums text-neutral-300 shrink-0">
+                    <Money v={e.valor} ocultar={ocultarSaldos} animar={false} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Fixos */}
+        <div>
+          <h4 className="text-xs uppercase tracking-wide text-neutral-500 mb-2">Gastos fixos</h4>
+          {!resumo.fixos.length ? (
+            <p className="text-sm text-neutral-600">Nenhum fixo neste mês.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {resumo.fixos.map((g) => (
+                <li key={g.id} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="min-w-0 truncate text-neutral-200">
+                    {g.descricao}
+                    <span className="text-neutral-500"> · dia {g.dia || "—"}</span>
+                  </span>
+                  <span className="tabular-nums text-neutral-300 shrink-0">
+                    <Money v={g.valor} ocultar={ocultarSaldos} animar={false} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Variáveis */}
+        <div>
+          <h4 className="text-xs uppercase tracking-wide text-neutral-500 mb-2">Gastos variáveis</h4>
+          {!resumo.variaveis.length ? (
+            <p className="text-sm text-neutral-600">Nenhum variável neste mês.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {resumo.variaveis.map((g) => (
+                <li key={g.id} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="min-w-0 truncate text-neutral-200">
+                    {g.descricao}
+                    <span className="text-neutral-500"> · {g.categoria}</span>
+                  </span>
+                  <span className="tabular-nums text-neutral-300 shrink-0">
+                    <Money v={g.valor} ocultar={ocultarSaldos} animar={false} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Cartões / parcelas */}
+        <div>
+          <h4 className="text-xs uppercase tracking-wide text-neutral-500 mb-2">Parcelas no cartão</h4>
+          {!resumo.parcelas.length ? (
+            <p className="text-sm text-neutral-600">Nenhuma parcela caiu neste mês.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {resumo.parcelas.map((c) => (
+                <li key={c.id + "-" + c.parcela} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="min-w-0 truncate text-neutral-200">
+                    {c.descricao}
+                    <span className="text-neutral-500">
+                      {" "}· {nomeCartao(c.cartaoId)} · {c.parcela}/{c.totalParcelas}
+                    </span>
+                  </span>
+                  <span className="tabular-nums text-neutral-300 shrink-0">
+                    <Money v={c.valor} ocultar={ocultarSaldos} animar={false} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Status de pagamento se houver contas */}
+        {contas.length > 0 && (
+          <div>
+            <h4 className="text-xs uppercase tracking-wide text-neutral-500 mb-2">Status na lista A pagar</h4>
+            <ul className="space-y-1.5">
+              {contas.map((c) => {
+                const pago = Object.prototype.hasOwnProperty.call(mapaPago, c.key)
+                  ? !!mapaPago[c.key]
+                  : false;
+                return (
+                  <li key={c.key} className="flex items-center justify-between gap-2 text-sm">
+                    <span className={`min-w-0 truncate ${pago ? "text-neutral-500 line-through" : "text-neutral-200"}`}>
+                      {c.titulo}
+                      <span className="text-neutral-500"> · dia {c.dia}</span>
+                    </span>
+                    <span className={`text-[11px] shrink-0 ${pago ? "text-emerald-400/80" : "text-amber-200/80"}`}>
+                      {pago ? "Pago" : "Pendente"}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="text-[11px] text-neutral-600 mt-2">Marque pagos na aba Início · A pagar neste mês.</p>
+          </div>
+        )}
+      </div>
+
+      {/* Categorias do mês selecionado */}
+      <div className="mc-card rounded-3xl p-4 space-y-4">
+        <h3 className="text-sm font-semibold text-[#f3efe6]">Por categoria · {MESES_LONGOS[mesSel]}</h3>
+        {!linhas.length ? (
+          <Vazio texto="Sem gastos categorizados neste mês." />
+        ) : (
+          <>
+            <div className="flex flex-col items-center gap-4">
+              <DonutChart linhas={linhas} total={totalCat} />
+            </div>
+            <div className="space-y-3">
+              {linhas.map((l) => (
+                <div key={l.categoria}>
+                  <div className="flex items-center justify-between mb-1.5 text-sm">
+                    <span className="flex items-center gap-2 text-[#f3efe6]">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: COR_HEX[l.categoria] || "#a8a29e" }} />
+                      {l.categoria}
+                    </span>
+                    <span className="text-neutral-400 tabular-nums">
+                      {ocultarSaldos ? "R$ ••••" : `${brl(l.valor)} · ${((l.valor / totalCat) * 100).toFixed(0)}%`}
+                    </span>
+                  </div>
+                  <div className="h-2.5 bg-white/[0.06] rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${(l.valor / maiorCat) * 100}%`,
+                        background: `linear-gradient(90deg, ${COR_HEX[l.categoria] || "#a8a29e"}, ${COR_HEX[l.categoria] || "#a8a29e"}99)`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      <p className="text-xs text-neutral-600 pb-2">
+        O histórico usa os lançamentos salvos (recorrentes aparecem em todo mês; avulsos só no mês deles; cartão pela parcela de cada mês).
+      </p>
     </div>
   );
 }
@@ -2135,7 +2491,7 @@ export default function App() {
           {aba === "entradas" && <Entradas entradas={entradas} setEntradas={setEntradas} />}
           {aba === "gastos" && <Gastos gastos={gastos} setGastos={setGastos} />}
           {aba === "cartoes" && <Cartoes cartoes={cartoes} setCartoes={setCartoes} compras={compras} setCompras={setCompras} />}
-          {aba === "monitoramento" && <Monitoramento gastos={gastos} compras={compras} />}
+          {aba === "monitoramento" && <Monitoramento entradas={entradas} gastos={gastos} compras={compras} cartoes={cartoes} pagamentos={pagamentos} ocultarSaldos={ocultarSaldos} />}
           {aba === "comprovantes" && <Comprovantes aoRevisar={abrirComprovanteNoRapido} notificar={notificar} />}
         </div>
       </div>
