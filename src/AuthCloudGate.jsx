@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
-const DATA_KEYS = ["mc_entradas", "mc_gastos", "mc_cartoes", "mc_compras", "mc_perfil"];
+const DATA_KEYS = ["mc_entradas", "mc_gastos", "mc_cartoes", "mc_compras", "mc_perfil", "mc_pagamentos"];
 const EMPTY_DATA = {
   mc_entradas: [],
   mc_gastos: [],
   mc_cartoes: [],
   mc_compras: [],
-  mc_perfil: { nome: "BANKAI", foto: "" },
+  mc_perfil: { nome: "BANKAI", foto: "", diaSalario: 10, ocultarSaldos: false },
+  mc_pagamentos: {},
 };
 
 /** Mesmo projeto Supabase do BANKAI (chave publishable — segura no frontend). */
