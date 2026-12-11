@@ -209,6 +209,63 @@ function CountBrl({ v }) {
   return <>{brl(n)}</>;
 }
 
+/** Exibe valor ou máscara estilo banco (••••). */
+function Money({ v, ocultar, animar = true }) {
+  if (ocultar) {
+    return <span className="tracking-widest select-none">R$ ••••</span>;
+  }
+  return animar ? <CountBrl v={v} /> : <>{brl(v)}</>;
+}
+
+function chaveMes(alvo) {
+  return `${alvo.ano}-${String(alvo.mes + 1).padStart(2, "0")}`;
+}
+
+/** Contas do mês: gastos fixos/recorrentes + faturas de cartão. */
+function montarContasDoMes({ gastos, cartoes, compras, alvo }) {
+  const contas = [];
+  gastos.forEach((g) => {
+    if (!contaNesteMes(g, alvo)) return;
+    const dia = Number(g.dia) || 10;
+    contas.push({
+      key: `g:${g.id}`,
+      tipo: "gasto",
+      id: g.id,
+      titulo: g.descricao || "Gasto",
+      detalhe: g.recorrente ? `Todo dia ${dia}` : rotulo({ ano: g.ano, mes: g.mes }),
+      valor: Number(g.valor) || 0,
+      dia,
+      categoria: g.categoria,
+    });
+  });
+  cartoes.forEach((card) => {
+    const fat = faturaDoMes(compras, alvo, card.id);
+    if (fat <= 0) return;
+    const dia = Number(card.vencimento) || 10;
+    contas.push({
+      key: `f:${card.id}`,
+      tipo: "fatura",
+      id: card.id,
+      titulo: card.nome || "Cartão",
+      detalhe: card.vencimento ? `Fatura · vence dia ${card.vencimento}` : "Fatura do mês",
+      valor: fat,
+      dia,
+      categoria: "Cartão",
+    });
+  });
+  contas.sort((a, b) => (a.dia - b.dia) || a.titulo.localeCompare(b.titulo));
+  return contas;
+}
+
+function defaultPagoConta(conta, alvo, diaSalario) {
+  const hojeDia = new Date().getDate();
+  const mesAgora = hoje();
+  // Só sugere pago no mês corrente, após o dia do salário, se o vencimento já passou
+  if (indice(alvo) !== indice(mesAgora)) return false;
+  if (hojeDia < (Number(diaSalario) || 10)) return false;
+  return conta.dia < (Number(diaSalario) || 10) || conta.dia <= hojeDia;
+}
+
 function Modal({ titulo, onFechar, children, hideHeader }) {
   useEffect(() => {
     const k = (e) => e.key === "Escape" && onFechar();
@@ -279,8 +336,13 @@ function CampoQuando({ f, set, rotuloRecorrente = "Recorrente (todo mês)" }) {
 
 /* ---------------- tela: Início ---------------- */
 
-function Inicio({ entradas, gastos, setGastos, cartoes, compras, setCompras, irPara, notificar }) {
+function Inicio({
+  entradas, gastos, setGastos, cartoes, compras, setCompras, irPara, notificar,
+  ocultarSaldos, setOcultarSaldos, diaSalario, pagamentos, setPagamentos,
+}) {
   const mesAtual = hoje();
+  const kMes = chaveMes(mesAtual);
+  const mapaPago = pagamentos?.[kMes] || {};
 
   const totalEntradas = entradas.reduce((s, e) => s + valorNoMes(e, mesAtual), 0);
   const totalFixos = gastos.filter((g) => g.tipo === "Fixo").reduce((s, g) => s + valorNoMes(g, mesAtual), 0);
@@ -288,6 +350,30 @@ function Inicio({ entradas, gastos, setGastos, cartoes, compras, setCompras, irP
   const faturaAtual = faturaDoMes(compras, mesAtual);
   const totalGastos = totalFixos + totalVariaveis + faturaAtual;
   const sobra = totalEntradas - totalGastos;
+
+  const contas = montarContasDoMes({ gastos, cartoes, compras, alvo: mesAtual });
+  const statusConta = (c) => {
+    if (Object.prototype.hasOwnProperty.call(mapaPago, c.key)) return !!mapaPago[c.key];
+    return defaultPagoConta(c, mesAtual, diaSalario);
+  };
+  const totalPendente = contas.filter((c) => !statusConta(c)).reduce((s, c) => s + c.valor, 0);
+  const totalPagoMes = contas.filter((c) => statusConta(c)).reduce((s, c) => s + c.valor, 0);
+  const sobraAposPagos = totalEntradas - totalPagoMes;
+
+  const togglePago = (key) => {
+    const atual = statusConta(contas.find((c) => c.key === key) || { key, dia: 1 });
+    const nextMap = { ...mapaPago, [key]: !atual };
+    setPagamentos({ ...pagamentos, [kMes]: nextMap });
+  };
+
+  const marcarAteSalario = () => {
+    const nextMap = { ...mapaPago };
+    contas.forEach((c) => {
+      if (c.dia <= (Number(diaSalario) || 10)) nextMap[c.key] = true;
+    });
+    setPagamentos({ ...pagamentos, [kMes]: nextMap });
+    notificar?.("Contas até o dia do salário marcadas como pagas.");
+  };
 
   const gastosConcluidos = gastos.filter((g) => gastoConcluido(g, mesAtual)).length;
   const comprasConcluidas = compras.filter((c) => compraQuitada(c, mesAtual)).length;
@@ -304,37 +390,125 @@ function Inicio({ entradas, gastos, setGastos, cartoes, compras, setCompras, irP
     const m = somaMes(mesAtual, i);
     return { mes: m, total: faturaDoMes(compras, m) };
   });
-  const maior = Math.max(1, ...proximos.map((p) => p.total));
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="mc-display text-2xl font-semibold text-[#f3efe6]">Resumo</h2>
-        <p className="text-sm text-neutral-500">{rotuloLongo(mesAtual)}</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="mc-display text-2xl font-semibold text-[#f3efe6]">Resumo</h2>
+          <p className="text-sm text-neutral-500">{rotuloLongo(mesAtual)}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOcultarSaldos(!ocultarSaldos)}
+          className="shrink-0 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs text-neutral-300 hover:bg-white/10 transition"
+          title={ocultarSaldos ? "Mostrar saldos" : "Ocultar saldos"}
+        >
+          {ocultarSaldos ? "Mostrar valores" : "Ocultar valores"}
+        </button>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3">
           <div className="text-xs text-neutral-500 mb-1">ENTRADAS</div>
-          <div className="text-lg font-semibold text-white"><CountBrl v={totalEntradas} /></div>
+          <div className="text-lg font-semibold text-white"><Money v={totalEntradas} ocultar={ocultarSaldos} /></div>
         </div>
         <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3">
           <div className="text-xs text-neutral-500 mb-1">GASTOS FIXOS</div>
-          <div className="text-lg font-semibold text-neutral-100"><CountBrl v={totalFixos} /></div>
+          <div className="text-lg font-semibold text-neutral-100"><Money v={totalFixos} ocultar={ocultarSaldos} /></div>
         </div>
         <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3">
           <div className="text-xs text-neutral-500 mb-1">GASTOS VARIÁVEIS</div>
-          <div className="text-lg font-semibold text-neutral-100"><CountBrl v={totalVariaveis} /></div>
+          <div className="text-lg font-semibold text-neutral-100"><Money v={totalVariaveis} ocultar={ocultarSaldos} /></div>
         </div>
         <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3">
           <div className="text-xs text-neutral-500 mb-1">FATURA DO CARTÃO</div>
-          <div className="text-lg font-semibold text-white"><CountBrl v={faturaAtual} /></div>
+          <div className="text-lg font-semibold text-white"><Money v={faturaAtual} ocultar={ocultarSaldos} /></div>
         </div>
       </div>
 
-      <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3.5 flex items-center justify-between">
-        <span className="text-sm text-neutral-300">Sobra do mês</span>
-        <span className={`text-xl font-semibold ${sobra < 0 ? "text-red-400" : "text-white"}`}><CountBrl v={sobra} /></span>
+      <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3.5 space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-sm text-neutral-300">Sobra planejada</span>
+          <span className={`text-xl font-semibold ${sobra < 0 ? "text-red-400" : "text-white"}`}>
+            <Money v={sobra} ocultar={ocultarSaldos} />
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-sm">
+          <span className="text-neutral-500">Ainda a pagar neste mês</span>
+          <span className={`font-medium ${totalPendente > 0 ? "text-amber-200/90" : "text-emerald-300/90"}`}>
+            <Money v={totalPendente} ocultar={ocultarSaldos} animar={false} />
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-sm">
+          <span className="text-neutral-500">Sobra após o que já pagou</span>
+          <span className={`font-medium ${sobraAposPagos < 0 ? "text-red-400" : "text-neutral-200"}`}>
+            <Money v={sobraAposPagos} ocultar={ocultarSaldos} animar={false} />
+          </span>
+        </div>
+      </div>
+
+      {/* Lista A pagar */}
+      <div className="mc-card rounded-3xl p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-[#f3efe6]">A pagar neste mês</h3>
+            <p className="text-xs text-neutral-500 mt-0.5">
+              Marque o que já pagou. Dia do salário: {Number(diaSalario) || 10}
+            </p>
+          </div>
+          <button type="button" className={btnSec + " text-[11px] px-3 py-1.5"} onClick={marcarAteSalario}>
+            Pagar até dia {Number(diaSalario) || 10}
+          </button>
+        </div>
+
+        {!contas.length ? (
+          <p className="text-sm text-neutral-500 py-4 text-center">Nenhuma conta montada para este mês.</p>
+        ) : (
+          <ul className="space-y-2">
+            {contas.map((c) => {
+              const pago = statusConta(c);
+              return (
+                <li key={c.key}>
+                  <button
+                    type="button"
+                    onClick={() => togglePago(c.key)}
+                    className={`w-full flex items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition ${
+                      pago
+                        ? "border-emerald-500/20 bg-emerald-500/5 opacity-70"
+                        : "border-white/10 bg-white/[0.03] hover:bg-white/[0.06]"
+                    }`}
+                  >
+                    <span
+                      className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 text-xs ${
+                        pago
+                          ? "border-emerald-400/50 bg-emerald-400/20 text-emerald-200"
+                          : "border-white/20 text-transparent"
+                      }`}
+                    >
+                      ✓
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className={`block text-sm truncate ${pago ? "line-through text-neutral-400" : "text-[#f3efe6]"}`}>
+                        {c.titulo}
+                      </span>
+                      <span className="block text-[11px] text-neutral-500">
+                        Dia {c.dia} · {c.detalhe}
+                      </span>
+                    </span>
+                    <span className={`text-sm font-medium tabular-nums shrink-0 ${pago ? "text-neutral-500" : "text-neutral-200"}`}>
+                      <Money v={c.valor} ocultar={ocultarSaldos} animar={false} />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="text-[11px] text-neutral-600">
+          Pago: <Money v={totalPagoMes} ocultar={ocultarSaldos} animar={false} /> · Pendente:{" "}
+          <Money v={totalPendente} ocultar={ocultarSaldos} animar={false} />
+        </p>
       </div>
 
       <button onClick={() => irPara("monitoramento")}
@@ -356,26 +530,23 @@ function Inicio({ entradas, gastos, setGastos, cartoes, compras, setCompras, irP
             const y = h - padY - ((v / maxV) * (h - padY * 2));
             return [x, y];
           });
-          const line = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p[0].toFixed(2)} ${p[1].toFixed(2)}`).join(" ");
+          const line = pts.map((pt, i) => `${i === 0 ? "M" : "L"} ${pt[0].toFixed(2)} ${pt[1].toFixed(2)}`).join(" ");
           const area = `${line} L ${w} ${h} L 0 ${h} Z`;
           return (
             <div>
-              <svg viewBox={`0 0 ${w} ${h}`} className="mc-wipe w-full h-28" preserveAspectRatio="none">
+              <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-28 mc-wipe" preserveAspectRatio="none">
                 <defs>
                   <linearGradient id="fatGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="rgba(255,255,255,0.45)" />
-                    <stop offset="100%" stopColor="rgba(255,255,255,0.02)" />
+                    <stop offset="0%" stopColor="rgba(243,239,230,0.35)" />
+                    <stop offset="100%" stopColor="rgba(243,239,230,0.02)" />
                   </linearGradient>
                 </defs>
                 <path d={area} fill="url(#fatGrad)" />
-                <path d={line} fill="none" stroke="rgba(255,255,255,0.85)" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+                <path d={line} fill="none" stroke="rgba(243,239,230,0.75)" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
               </svg>
-              <div className="flex justify-between mt-1">
+              <div className="flex justify-between text-[10px] text-neutral-500 mt-1">
                 {proximos.map((p) => (
-                  <div key={rotulo(p.mes)} className="flex-1 text-center">
-                    <div className="text-[10px] text-neutral-400">{p.total > 0 ? brl(p.total).replace("R$", "").trim() : "—"}</div>
-                    <div className="text-[10px] text-neutral-500 mt-0.5">{rotulo(p.mes)}</div>
-                  </div>
+                  <span key={rotulo(p.mes)}>{rotulo(p.mes)}</span>
                 ))}
               </div>
             </div>
@@ -384,58 +555,33 @@ function Inicio({ entradas, gastos, setGastos, cartoes, compras, setCompras, irP
       </div>
 
       {cartoes.length > 0 && (
-        <div className="space-y-3">
-          <div className="text-sm text-neutral-300">Fatura por cartão</div>
-          <div className="space-y-3">
-            {cartoes.map((card) => {
-              const fat = faturaDoMes(compras, mesAtual, card.id);
-              return (
-                <div
-                  key={card.id}
-                  className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-white/10 to-white/[0.02] backdrop-blur-xl px-4 py-4 min-h-[88px]"
-                >
-                  <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-transparent pointer-events-none" />
-                  <div className="relative flex flex-col justify-between h-full gap-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-xs font-semibold text-white shrink-0">
-                          {(card.nome || "?").trim().charAt(0).toUpperCase()}
-                        </span>
-                        <span className="text-sm font-medium text-neutral-100 truncate">{card.nome}</span>
-                      </div>
-                      <span className="text-[10px] text-neutral-500 tracking-widest">••••</span>
-                    </div>
-                    <div className="flex items-end justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] text-neutral-500 uppercase tracking-wide block">Fatura atual</span>
-                        {card.vencimento ? (
-                          <span className="text-[10px] text-neutral-500">Vence dia {card.vencimento}</span>
-                        ) : null}
-                      </div>
-                      <span className="text-base font-semibold text-white"><CountBrl v={fat} /></span>
-                    </div>
-                  </div>
+        <div className="space-y-2">
+          <div className="text-sm text-neutral-400">Fatura por cartão</div>
+          {cartoes.map((card) => {
+            const fat = faturaDoMes(compras, mesAtual, card.id);
+            return (
+              <div key={card.id} className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm text-white truncate">{card.nome}</div>
+                  {card.vencimento ? (
+                    <span className="text-[10px] text-neutral-500">Vence dia {card.vencimento}</span>
+                  ) : null}
                 </div>
-              );
-            })}
-          </div>
+                <span className="text-base font-semibold text-white"><Money v={fat} ocultar={ocultarSaldos} /></span>
+              </div>
+            );
+          })}
         </div>
       )}
 
       {totalConcluidos > 0 && (
-        <div className="bg-neutral-900/60 backdrop-blur-md border border-neutral-800/60 rounded-xl px-4 py-3.5 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-sm text-neutral-300">{totalConcluidos} lançamento(s) já encerrado(s)</div>
-            <div className="text-xs text-neutral-500">Parcelas quitadas e gastos de meses passados</div>
-          </div>
-          <button className={btnSec} onClick={limparConcluidos}>Fatura paga · limpar</button>
+        <div className="flex justify-center pt-1">
+          <button className={btnSec} onClick={limparConcluidos}>Limpar {totalConcluidos} quitado(s)</button>
         </div>
       )}
     </div>
   );
 }
-
-/* ---------------- tela: Monitoramento ---------------- */
 
 function DonutChart({ linhas, total }) {
   const size = 168;
@@ -1815,7 +1961,11 @@ export default function App() {
   const shareAppliedRef = useRef(false);
   const [textoShare, setTextoShare] = useState(null);
   const [comprovanteAtivoId, setComprovanteAtivoId] = useState(null);
-  const [perfil, setPerfil] = useSalvo("mc_perfil", { nome: "BANKAI", foto: "" });
+  const [perfil, setPerfil] = useSalvo("mc_perfil", { nome: "BANKAI", foto: "", diaSalario: 10, ocultarSaldos: false });
+  const [pagamentos, setPagamentos] = useSalvo("mc_pagamentos", {});
+  const ocultarSaldos = !!perfil?.ocultarSaldos;
+  const setOcultarSaldos = (v) => setPerfil({ ...perfil, ocultarSaldos: !!v });
+  const diaSalario = Number(perfil?.diaSalario) || 10;
   const [editPerfil, setEditPerfil] = useState(false);
   const fotoInputRef = useRef(null);
 
@@ -1977,9 +2127,11 @@ export default function App() {
 
         <div key={aba} className="mc-tab-in">
           {aba === "inicio" && (
-            <Inicio entradas={entradas} gastos={gastos} setGastos={setGastos} cartoes={cartoes}
-              compras={compras} setCompras={setCompras} irPara={setAba} notificar={notificar} />
-          )}
+          <Inicio entradas={entradas} gastos={gastos} setGastos={setGastos} cartoes={cartoes}
+            compras={compras} setCompras={setCompras} irPara={setAba} notificar={notificar}
+            ocultarSaldos={ocultarSaldos} setOcultarSaldos={setOcultarSaldos}
+            diaSalario={diaSalario} pagamentos={pagamentos} setPagamentos={setPagamentos} />
+        )}
           {aba === "entradas" && <Entradas entradas={entradas} setEntradas={setEntradas} />}
           {aba === "gastos" && <Gastos gastos={gastos} setGastos={setGastos} />}
           {aba === "cartoes" && <Cartoes cartoes={cartoes} setCartoes={setCartoes} compras={compras} setCompras={setCompras} />}
@@ -2062,6 +2214,22 @@ export default function App() {
                 placeholder=""
               />
             </Campo>
+            <Campo label="Dia do salário (1–31)">
+              <input
+                className={input}
+                type="number"
+                min={1}
+                max={31}
+                value={perfil.diaSalario ?? 10}
+                onChange={(e) => {
+                  const n = Math.min(31, Math.max(1, parseInt(e.target.value, 10) || 10));
+                  setPerfil({ ...perfil, diaSalario: n });
+                }}
+              />
+            </Campo>
+            <p className="text-[11px] text-neutral-500 -mt-1 mb-2">
+              Usado para sugerir contas já pagas e o botão “Pagar até o dia do salário”.
+            </p>
             <button type="button" className={btn + " w-full"} onClick={() => setEditPerfil(false)}>
               Salvar
             </button>
