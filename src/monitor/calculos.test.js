@@ -26,11 +26,30 @@ describe("contaNesteMes / valorNoMes (comportamento atual)", () => {
     assert.equal(valorNoMes(g, { ano: 2026, mes: 10 }), 0);
   });
 
-  it("recorrente conta em todos os meses (etapa 0 — conhecido)", () => {
+  it("recorrente só a partir do mês de início", () => {
     const g = { recorrente: true, ano: 2026, mes: 11, valor: 1500 };
-    assert.equal(contaNesteMes(g, { ano: 2026, mes: 0 }), true);
+    assert.equal(contaNesteMes(g, { ano: 2026, mes: 0 }), false);
+    assert.equal(contaNesteMes(g, { ano: 2026, mes: 10 }), false);
     assert.equal(contaNesteMes(g, { ano: 2026, mes: 11 }), true);
-    assert.equal(valorNoMes(g, { ano: 2026, mes: 5 }), 1500);
+    assert.equal(valorNoMes(g, { ano: 2026, mes: 5 }), 0);
+    assert.equal(valorNoMes(g, { ano: 2026, mes: 11 }), 1500);
+  });
+
+  it("recorrente respeita inicioAno/inicioMes e fimAno/fimMes", () => {
+    const g = {
+      recorrente: true,
+      ano: 2026,
+      mes: 0,
+      inicioAno: 2026,
+      inicioMes: 3,
+      fimAno: 2026,
+      fimMes: 5,
+      valor: 100,
+    };
+    assert.equal(contaNesteMes(g, { ano: 2026, mes: 2 }), false);
+    assert.equal(contaNesteMes(g, { ano: 2026, mes: 3 }), true);
+    assert.equal(contaNesteMes(g, { ano: 2026, mes: 5 }), true);
+    assert.equal(contaNesteMes(g, { ano: 2026, mes: 6 }), false);
   });
 });
 
@@ -127,14 +146,14 @@ describe("mesesDoAnoVisiveis / ano", () => {
     assert.equal(mesesDoAnoVisiveis(2027, agora).length, 0);
   });
 
-  it("recorrente de dez infla o ano inteiro (documenta bug atual da etapa 0)", () => {
+  it("recorrente de dezembro soma só dezembro no ano (etapa 1)", () => {
     const ref = { ano: 2026, mes: 11 };
     const gastos = [
       { id: "g1", valor: 1500, tipo: "Fixo", recorrente: true, ano: 2026, mes: 11, categoria: "Casa" },
     ];
     const meses = resumosMesesDoAno([], gastos, [], 2026, ref);
     const totais = totaisAnoAPartirDosMeses(meses);
-    assert.equal(totais.anoSaidas, 1500 * 12);
+    assert.equal(totais.anoSaidas, 1500);
   });
 });
 
