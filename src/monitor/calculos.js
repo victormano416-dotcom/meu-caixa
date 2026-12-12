@@ -35,9 +35,39 @@ export function rotuloLongo({ ano, mes }) {
   return `${MESES_LONGOS[mes]} de ${ano}`;
 }
 
-/** Recorrente conta em todo mês; avulso só no mês lançado. (comportamento atual) */
+/** Início da recorrência: inicioAno/inicioMes, senão ano/mes do lançamento. */
+export function inicioRecorrencia(item) {
+  if (item?.inicioAno != null && item?.inicioMes != null) {
+    return { ano: Number(item.inicioAno), mes: Number(item.inicioMes) };
+  }
+  if (item?.ano != null && item?.mes != null) {
+    return { ano: Number(item.ano), mes: Number(item.mes) };
+  }
+  return null;
+}
+
+/** Fim opcional da recorrência. */
+export function fimRecorrencia(item) {
+  if (item?.fimAno != null && item?.fimMes != null) {
+    return { ano: Number(item.fimAno), mes: Number(item.fimMes) };
+  }
+  return null;
+}
+
+/**
+ * Avulso: só no mês lançado.
+ * Recorrente: a partir do início (e até o fim, se houver).
+ * Campos novos opcionais: inicioAno/inicioMes, fimAno/fimMes.
+ */
 export function contaNesteMes(item, alvo) {
-  return item.recorrente || (item.ano === alvo.ano && item.mes === alvo.mes);
+  if (!item?.recorrente) {
+    return item?.ano === alvo.ano && item?.mes === alvo.mes;
+  }
+  const ini = inicioRecorrencia(item);
+  if (ini && indice(alvo) < indice(ini)) return false;
+  const fim = fimRecorrencia(item);
+  if (fim && indice(alvo) > indice(fim)) return false;
+  return true;
 }
 
 export function valorNoMes(item, alvo) {
