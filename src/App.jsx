@@ -200,7 +200,33 @@ function Ponto({ cor }) {
 }
 
 /** Campo de mês/ano ou recorrência, reutilizado em Gastos e Entradas. */
+
+/** Garante inicio/fim de recorrência nos lançamentos (campos opcionais). */
+function normalizarRecorrencia(item) {
+  const out = { ...item };
+  delete out.temFim;
+  if (!out.recorrente) {
+    out.inicioAno = null;
+    out.inicioMes = null;
+    out.fimAno = null;
+    out.fimMes = null;
+    return out;
+  }
+  out.inicioMes = out.inicioMes ?? out.mes;
+  out.inicioAno = out.inicioAno ?? out.ano;
+  out.mes = out.inicioMes;
+  out.ano = out.inicioAno;
+  if (out.fimAno == null || out.fimMes == null) {
+    out.fimAno = null;
+    out.fimMes = null;
+  }
+  return out;
+}
+
 function CampoQuando({ f, set, rotuloRecorrente = "Recorrente (todo mês)" }) {
+  const inicioMes = f.inicioMes ?? f.mes;
+  const inicioAno = f.inicioAno ?? f.ano;
+  const temFim = f.temFim || (f.fimAno != null && f.fimMes != null);
   return (
     <>
       <Campo label={"Repetição"}>
@@ -210,9 +236,70 @@ function CampoQuando({ f, set, rotuloRecorrente = "Recorrente (todo mês)" }) {
         </label>
       </Campo>
       {f.recorrente ? (
-        <Campo label={"Dia do mês (vencimento)"}>
-          <input type="number" min="1" max="31" className={input} value={f.dia} onChange={(e) => set("dia", e.target.value)} />
-        </Campo>
+        <>
+          <Campo label={"Dia do mês (vencimento)"}>
+            <input type="number" min="1" max="31" className={input} value={f.dia} onChange={(e) => set("dia", e.target.value)} />
+          </Campo>
+          <div className="grid grid-cols-2 gap-3">
+            <Campo label={"A partir de (mês)"}>
+              <select
+                className={input}
+                value={inicioMes}
+                onChange={(e) => {
+                  const m = Number(e.target.value);
+                  set("inicioMes", m);
+                  set("mes", m);
+                }}
+              >
+                {MESES_LONGOS.map((m, i) => <option key={m} value={i}>{m}</option>)}
+              </select>
+            </Campo>
+            <Campo label={"A partir de (ano)"}>
+              <input
+                className={input}
+                type="number"
+                value={inicioAno}
+                onChange={(e) => {
+                  const a = Number(e.target.value);
+                  set("inicioAno", a);
+                  set("ano", a);
+                }}
+              />
+            </Campo>
+          </div>
+          <Campo label={"Encerrar recorrência"}>
+            <label className="flex items-center gap-2 text-sm text-neutral-300">
+              <input
+                type="checkbox"
+                checked={!!temFim}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    set("temFim", true);
+                    if (f.fimMes == null) set("fimMes", inicioMes);
+                    if (f.fimAno == null) set("fimAno", inicioAno);
+                  } else {
+                    set("temFim", false);
+                    set("fimMes", null);
+                    set("fimAno", null);
+                  }
+                }}
+              />
+              Tem data de término
+            </label>
+          </Campo>
+          {temFim && (
+            <div className="grid grid-cols-2 gap-3">
+              <Campo label={"Até (mês)"}>
+                <select className={input} value={f.fimMes ?? inicioMes} onChange={(e) => set("fimMes", Number(e.target.value))}>
+                  {MESES_LONGOS.map((m, i) => <option key={m} value={i}>{m}</option>)}
+                </select>
+              </Campo>
+              <Campo label={"Até (ano)"}>
+                <input className={input} type="number" value={f.fimAno ?? inicioAno} onChange={(e) => set("fimAno", Number(e.target.value))} />
+              </Campo>
+            </div>
+          )}
+        </>
       ) : (
         <div className="grid grid-cols-2 gap-3">
           <Campo label={"Mês"}>
@@ -1234,6 +1321,11 @@ function ModalGasto({ inicial, onFechar, onSalvar }) {
     dia: inicial.dia || 10,
     mes: inicial.mes ?? agora.mes,
     ano: inicial.ano ?? agora.ano,
+    inicioMes: inicial.inicioMes ?? inicial.mes ?? agora.mes,
+    inicioAno: inicial.inicioAno ?? inicial.ano ?? agora.ano,
+    fimMes: inicial.fimMes ?? null,
+    fimAno: inicial.fimAno ?? null,
+    temFim: inicial.fimAno != null && inicial.fimMes != null,
   });
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const total = parseFloat(String(f.valor).replace(",", ".")) || 0;
@@ -1263,7 +1355,7 @@ function ModalGasto({ inicial, onFechar, onSalvar }) {
       <CampoQuando f={f} set={set} />
       <div className="flex justify-end gap-2 mt-4">
         <button className={btnSec} onClick={onFechar}>Cancelar</button>
-        <button className={btn} disabled={!valido} onClick={() => onSalvar({ ...f, valor: total })}>Salvar</button>
+        <button className={btn} disabled={!valido} onClick={() => onSalvar(normalizarRecorrencia({ ...f, valor: total }))}>Salvar</button>
       </div>
     </Modal>
   );
@@ -1329,6 +1421,11 @@ function ModalEntrada({ inicial, onFechar, onSalvar }) {
     dia: inicial.dia || 5,
     mes: inicial.mes ?? agora.mes,
     ano: inicial.ano ?? agora.ano,
+    inicioMes: inicial.inicioMes ?? inicial.mes ?? agora.mes,
+    inicioAno: inicial.inicioAno ?? inicial.ano ?? agora.ano,
+    fimMes: inicial.fimMes ?? null,
+    fimAno: inicial.fimAno ?? null,
+    temFim: inicial.fimAno != null && inicial.fimMes != null,
   });
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const total = parseFloat(String(f.valor).replace(",", ".")) || 0;
@@ -1350,7 +1447,7 @@ function ModalEntrada({ inicial, onFechar, onSalvar }) {
       <CampoQuando f={f} set={set} />
       <div className="flex justify-end gap-2 mt-4">
         <button className={btnSec} onClick={onFechar}>Cancelar</button>
-        <button className={btn} disabled={!valido} onClick={() => onSalvar({ ...f, valor: total })}>Salvar</button>
+        <button className={btn} disabled={!valido} onClick={() => onSalvar(normalizarRecorrencia({ ...f, valor: total }))}>Salvar</button>
       </div>
     </Modal>
   );
@@ -2197,6 +2294,21 @@ export default function App() {
     setRapido(true);
   };
 
+  
+  const [avisoRecorrente, setAvisoRecorrente] = useState(() => {
+    try {
+      return !localStorage.getItem("mc_aviso_recorrente_v1");
+    } catch {
+      return false;
+    }
+  });
+  const fecharAvisoRecorrente = () => {
+    try {
+      localStorage.setItem("mc_aviso_recorrente_v1", "1");
+    } catch {}
+    setAvisoRecorrente(false);
+  };
+
   const notificar = (msg) => {
     setAviso(msg);
     setTimeout(() => setAviso(""), 2600);
@@ -2332,7 +2444,19 @@ export default function App() {
 
 
         <div key={aba} className="mc-tab-in">
-          {aba === "inicio" && (
+          
+        {avisoRecorrente && (
+          <div className="mx-4 mt-3 mb-1 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-neutral-300">
+            <p className="leading-relaxed">
+              Gastos e entradas recorrentes agora contam a partir do mês em que foram criados.
+              Você pode ajustar o &quot;a partir de&quot; ao editar o lançamento.
+            </p>
+            <button type="button" className={btnSec + " mt-2 !py-1.5"} onClick={fecharAvisoRecorrente}>
+              Entendi
+            </button>
+          </div>
+        )}
+{aba === "inicio" && (
           <Inicio entradas={entradas} gastos={gastos} setGastos={setGastos} cartoes={cartoes}
             compras={compras} setCompras={setCompras} irPara={setAba} notificar={notificar}
             ocultarSaldos={ocultarSaldos} setOcultarSaldos={setOcultarSaldos}
