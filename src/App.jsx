@@ -1,4 +1,12 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import {
+  MESES, MESES_LONGOS, CATEGORIAS,
+  hoje, somaMes, indice, rotulo, rotuloLongo,
+  contaNesteMes, valorNoMes, periodoCompra, parcelaNoMes,
+  compraQuitada, gastoConcluido, faturaDoMes, totaisPorCategoria,
+  chaveMes, montarContasDoMes, defaultPagoConta,
+  resumoFinanceiroMes, mesesDoAnoVisiveis, resumosMesesDoAno, totaisAnoAPartirDosMeses,
+} from "./monitor/calculos";
 import { parseLocal, ocrImagem, parseQuickAdd } from "./ocrHelpers";
 import { consumirCompartilhamento, onCompartilhamento, confirmarCompartilhamentoConsumido } from "./shareQueue";
 import {  adicionarComprovante,
@@ -12,10 +20,6 @@ const bankaiAvatar = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org
 
 /* ---------------- constantes ---------------- */
 
-const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-const MESES_LONGOS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
-
-const CATEGORIAS = ["Casa", "Alimentação", "Transporte", "Estudos", "Lazer", "Compras", "Saúde", "Outros"];
 const COR_CATEGORIA = {
   Casa: "bg-amber-200",
   "Alimentação": "bg-orange-300",
@@ -84,66 +88,6 @@ function IconeAba({ tipo, ativo }) {
 
 const uid = () => `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-
-function hoje() {
-  const d = new Date();
-  return { ano: d.getFullYear(), mes: d.getMonth() };
-}
-function somaMes({ ano, mes }, n) {
-  const total = ano * 12 + mes + n;
-  return { ano: Math.floor(total / 12), mes: ((total % 12) + 12) % 12 };
-}
-function indice({ ano, mes }) { return ano * 12 + mes; }
-function rotulo({ ano, mes }) { return `${MESES[mes]}/${String(ano).slice(2)}`; }
-function rotuloLongo({ ano, mes }) { return `${MESES_LONGOS[mes]} de ${ano}`; }
-
-/** Um item (gasto/entrada) conta neste mês? Recorrente conta sempre; avulso só no mês em que foi lançado. */
-function contaNesteMes(item, alvo) {
-  return item.recorrente || (item.ano === alvo.ano && item.mes === alvo.mes);
-}
-function valorNoMes(item, alvo) {
-  return contaNesteMes(item, alvo) ? Number(item.valor) || 0 : 0;
-}
-
-/** Parcelas de uma compra: primeira no mês da compra, última em início + (parcelas - 1). */
-function periodoCompra(compra) {
-  const inicio = { ano: compra.ano, mes: compra.mes };
-  const fim = somaMes(inicio, compra.parcelas - 1);
-  return { inicio, fim, valorParcela: compra.valorTotal / compra.parcelas };
-}
-function parcelaNoMes(compra, alvo) {
-  const { inicio } = periodoCompra(compra);
-  const n = indice(alvo) - indice(inicio) + 1;
-  return n >= 1 && n <= compra.parcelas ? n : null;
-}
-/** Todas as parcelas dessa compra já passaram (inclui compras à vista, 1x, no mês seguinte à compra). */
-function compraQuitada(compra, alvo) {
-  const atual = indice(alvo) - indice({ ano: compra.ano, mes: compra.mes }) + 1;
-  const pagas = Math.min(compra.parcelas, Math.max(0, atual));
-  return pagas >= compra.parcelas;
-}
-/** Gasto avulso (não recorrente) referente a um mês que já passou — considerado resolvido/pago. */
-function gastoConcluido(gasto, alvo) {
-  return !gasto.recorrente && indice({ ano: gasto.ano, mes: gasto.mes }) < indice(alvo);
-}
-function faturaDoMes(compras, alvo, cartaoId = null) {
-  return compras.reduce((s, c) => {
-    if (cartaoId && c.cartaoId !== cartaoId) return s;
-    return parcelaNoMes(c, alvo) ? s + c.valorTotal / c.parcelas : s;
-  }, 0);
-}
-
-/** Total por categoria no mês: gastos (fixos+variáveis) + parcelas de cartão que caem nesse mês. */
-function totaisPorCategoria(gastos, compras, alvo) {
-  const mapa = {};
-  CATEGORIAS.forEach((c) => (mapa[c] = 0));
-  gastos.forEach((g) => { mapa[g.categoria] = (mapa[g.categoria] || 0) + valorNoMes(g, alvo); });
-  compras.forEach((c) => {
-    const n = parcelaNoMes(c, alvo);
-    if (n) mapa[c.categoria] = (mapa[c.categoria] || 0) + c.valorTotal / c.parcelas;
-  });
-  return mapa;
-}
 
 /* ---------------- armazenamento ---------------- */
 
@@ -215,55 +159,6 @@ function Money({ v, ocultar, animar = true }) {
     return <span className="tracking-widest select-none">R$ ••••</span>;
   }
   return animar ? <CountBrl v={v} /> : <>{brl(v)}</>;
-}
-
-function chaveMes(alvo) {
-  return `${alvo.ano}-${String(alvo.mes + 1).padStart(2, "0")}`;
-}
-
-/** Contas do mês: gastos fixos/recorrentes + faturas de cartão. */
-function montarContasDoMes({ gastos, cartoes, compras, alvo }) {
-  const contas = [];
-  gastos.forEach((g) => {
-    if (!contaNesteMes(g, alvo)) return;
-    const dia = Number(g.dia) || 10;
-    contas.push({
-      key: `g:${g.id}`,
-      tipo: "gasto",
-      id: g.id,
-      titulo: g.descricao || "Gasto",
-      detalhe: g.recorrente ? `Todo dia ${dia}` : rotulo({ ano: g.ano, mes: g.mes }),
-      valor: Number(g.valor) || 0,
-      dia,
-      categoria: g.categoria,
-    });
-  });
-  cartoes.forEach((card) => {
-    const fat = faturaDoMes(compras, alvo, card.id);
-    if (fat <= 0) return;
-    const dia = Number(card.vencimento) || 10;
-    contas.push({
-      key: `f:${card.id}`,
-      tipo: "fatura",
-      id: card.id,
-      titulo: card.nome || "Cartão",
-      detalhe: card.vencimento ? `Fatura · vence dia ${card.vencimento}` : "Fatura do mês",
-      valor: fat,
-      dia,
-      categoria: "Cartão",
-    });
-  });
-  contas.sort((a, b) => (a.dia - b.dia) || a.titulo.localeCompare(b.titulo));
-  return contas;
-}
-
-function defaultPagoConta(conta, alvo, diaSalario) {
-  const hojeDia = new Date().getDate();
-  const mesAgora = hoje();
-  // Só sugere pago no mês corrente, após o dia do salário, se o vencimento já passou
-  if (indice(alvo) !== indice(mesAgora)) return false;
-  if (hojeDia < (Number(diaSalario) || 10)) return false;
-  return conta.dia < (Number(diaSalario) || 10) || conta.dia <= hojeDia;
 }
 
 function Modal({ titulo, onFechar, children, hideHeader }) {
@@ -625,54 +520,6 @@ function DonutChart({ linhas, total }) {
   );
 }
 
-function resumoFinanceiroMes(entradas, gastos, compras, alvo) {
-  const entradasMes = entradas.filter((e) => contaNesteMes(e, alvo));
-  const totalEntradas = entradasMes.reduce((s, e) => s + (Number(e.valor) || 0), 0);
-  const gastosMes = gastos.filter((g) => contaNesteMes(g, alvo));
-  const fixos = gastosMes.filter((g) => g.tipo === "Fixo");
-  const variaveis = gastosMes.filter((g) => g.tipo === "Variável");
-  const totalFixos = fixos.reduce((s, g) => s + (Number(g.valor) || 0), 0);
-  const totalVariaveis = variaveis.reduce((s, g) => s + (Number(g.valor) || 0), 0);
-  const fatura = faturaDoMes(compras, alvo);
-  const parcelas = [];
-  compras.forEach((c) => {
-    const n = parcelaNoMes(c, alvo);
-    if (!n) return;
-    parcelas.push({
-      id: c.id,
-      descricao: c.descricao || "Compra",
-      cartaoId: c.cartaoId,
-      parcela: n,
-      totalParcelas: c.parcelas,
-      valor: (Number(c.valorTotal) || 0) / (Number(c.parcelas) || 1),
-      categoria: c.categoria,
-    });
-  });
-  const saida = totalFixos + totalVariaveis + fatura;
-  return {
-    alvo,
-    totalEntradas,
-    totalFixos,
-    totalVariaveis,
-    fatura,
-    saida,
-    sobra: totalEntradas - saida,
-    entradasMes,
-    fixos,
-    variaveis,
-    parcelas,
-    temDados: totalEntradas > 0 || saida > 0,
-  };
-}
-
-/** Meses do ano que entram na contagem: no ano atual, só até o mês de hoje (não infla o resto do ano). */
-function mesesDoAnoVisiveis(ano) {
-  const agora = hoje();
-  const fim = ano < agora.ano ? 11 : ano > agora.ano ? -1 : agora.mes;
-  if (fim < 0) return [];
-  return Array.from({ length: fim + 1 }, (_, mes) => mes);
-}
-
 function BarraSaidasAno({ meses, max }) {
   const h = 64;
   const gap = 2.5;
@@ -733,41 +580,46 @@ function Monitoramento({ entradas, gastos, compras, cartoes, ocultarSaldos }) {
 
   const toggle = (k) => setAbertos((s) => ({ ...s, [k]: !s[k] }));
 
-  const alvo = { ano, mes: mesSel };
-  const resumo = resumoFinanceiroMes(entradas, gastos, compras, alvo);
-  const mapa = totaisPorCategoria(gastos, compras, alvo);
-  const linhas = CATEGORIAS.map((c) => ({ categoria: c, valor: mapa[c] || 0 }))
-    .filter((l) => l.valor > 0)
-    .sort((a, b) => b.valor - a.valor);
-  const totalCat = linhas.reduce((s, l) => s + l.valor, 0);
-  const maiorCat = Math.max(1, ...linhas.map((l) => l.valor));
+  const alvo = useMemo(() => ({ ano, mes: mesSel }), [ano, mesSel]);
+  const resumo = useMemo(
+    () => resumoFinanceiroMes(entradas, gastos, compras, alvo),
+    [entradas, gastos, compras, alvo],
+  );
+  const mapa = useMemo(
+    () => totaisPorCategoria(gastos, compras, alvo),
+    [gastos, compras, alvo],
+  );
+  const linhas = useMemo(
+    () =>
+      CATEGORIAS.map((c) => ({ categoria: c, valor: mapa[c] || 0 }))
+        .filter((l) => l.valor > 0)
+        .sort((a, b) => b.valor - a.valor),
+    [mapa],
+  );
+  const totalCat = useMemo(() => linhas.reduce((s, l) => s + l.valor, 0), [linhas]);
+  const maiorCat = useMemo(() => Math.max(1, ...linhas.map((l) => l.valor)), [linhas]);
 
-  const indicesMes = mesesDoAnoVisiveis(ano);
-  const mesesAno = indicesMes.map((mes) => {
-    const r = resumoFinanceiroMes(entradas, gastos, compras, { ano, mes });
-    return {
-      key: `${ano}-${mes}`,
-      mes,
-      nome: MESES[mes],
-      ativo: mes === mesSel,
-      ...r,
-    };
-  });
-  // placeholders para rótulos Jan–Dez no gráfico quando ano atual incompleto
-  const mesesChart = Array.from({ length: 12 }, (_, mes) => {
-    if (!indicesMes.includes(mes)) {
-      return { key: `${ano}-${mes}`, mes, nome: MESES[mes], saida: 0, ativo: false };
-    }
-    return mesesAno.find((m) => m.mes === mes);
-  }).filter(Boolean);
+  const mesesAno = useMemo(() => {
+    const lista = resumosMesesDoAno(entradas, gastos, compras, ano);
+    return lista.map((m) => ({ ...m, ativo: m.mes === mesSel }));
+  }, [entradas, gastos, compras, ano, mesSel]);
 
-  const maxSaida = Math.max(1, ...mesesAno.map((m) => m.saida));
-  const anoEntradas = mesesAno.reduce((s, m) => s + m.totalEntradas, 0);
-  const anoSaidas = mesesAno.reduce((s, m) => s + m.saida, 0);
-  const anoFixos = mesesAno.reduce((s, m) => s + m.totalFixos, 0);
-  const anoVar = mesesAno.reduce((s, m) => s + m.totalVariaveis, 0);
-  const anoFaturas = mesesAno.reduce((s, m) => s + m.fatura, 0);
-  const anoSobra = anoEntradas - anoSaidas;
+  const indicesMes = useMemo(() => mesesAno.map((m) => m.mes), [mesesAno]);
+
+  const mesesChart = useMemo(
+    () =>
+      Array.from({ length: 12 }, (_, mes) => {
+        if (!indicesMes.includes(mes)) {
+          return { key: `${ano}-${mes}`, mes, nome: MESES[mes], saida: 0, ativo: false };
+        }
+        return mesesAno.find((m) => m.mes === mes);
+      }).filter(Boolean),
+    [ano, indicesMes, mesesAno],
+  );
+
+  const {
+    anoEntradas, anoSaidas, anoFixos, anoVar, anoFaturas, anoSobra, maxSaida,
+  } = useMemo(() => totaisAnoAPartirDosMeses(mesesAno), [mesesAno]);
 
   const nomeCartao = (id) => cartoes.find((c) => c.id === id)?.nome || "Cartão";
   const rotuloAno = ano === agora.ano ? `Até ${MESES_LONGOS[agora.mes]}` : `Ano cheio`;
