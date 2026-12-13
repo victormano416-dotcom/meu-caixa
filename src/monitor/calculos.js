@@ -244,3 +244,35 @@ export function totaisAnoAPartirDosMeses(mesesAno) {
     maxSaida: Math.max(1, ...mesesAno.map((m) => m.saida), 0),
   };
 }
+
+
+/** Status do orçamento mensal de uma categoria. limite <= 0 = sem limite. */
+export function statusOrcamento(gasto, limite) {
+  const g = Number(gasto) || 0;
+  const lim = Number(limite) || 0;
+  if (lim <= 0) {
+    return { temLimite: false, gasto: g, limite: 0, pct: 0, sobra: null, nivel: "sem" };
+  }
+  const pct = g / lim;
+  let nivel = "ok";
+  if (pct >= 1) nivel = "estourou";
+  else if (pct >= 0.8) nivel = "alerta";
+  return {
+    temLimite: true,
+    gasto: g,
+    limite: lim,
+    pct,
+    sobra: lim - g,
+    nivel,
+  };
+}
+
+/** Lista categorias com gasto ou limite definido. */
+export function linhasOrcamento(mapaGastos, orcamentos) {
+  const orc = orcamentos || {};
+  return CATEGORIAS.map((categoria) => {
+    const gasto = Number(mapaGastos?.[categoria]) || 0;
+    const limite = Number(orc[categoria]) || 0;
+    return { categoria, ...statusOrcamento(gasto, limite) };
+  }).filter((l) => l.gasto > 0 || l.temLimite);
+}
