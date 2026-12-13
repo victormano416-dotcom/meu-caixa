@@ -6,6 +6,7 @@ import {
   compraQuitada, gastoConcluido, faturaDoMes, totaisPorCategoria,
   chaveMes, montarContasDoMes, defaultPagoConta,
   resumoFinanceiroMes, mesesDoAnoVisiveis, resumosMesesDoAno, totaisAnoAPartirDosMeses,
+  statusOrcamento, linhasOrcamento,
 } from "./monitor/calculos";
 import { parseLocal, ocrImagem, parseQuickAdd } from "./ocrHelpers";
 import { consumirCompartilhamento, onCompartilhamento, confirmarCompartilhamentoConsumido } from "./shareQueue";
@@ -659,11 +660,64 @@ function BlocoRecolhivel({ titulo, total, aberto, onToggle, ocultarSaldos, child
   );
 }
 
-function Monitoramento({ entradas, gastos, compras, cartoes, ocultarSaldos }) {
+
+function ModalOrcamentos({ orcamentos, onFechar, onSalvar }) {
+  const [f, setF] = useState(() => {
+    const base = {};
+    CATEGORIAS.forEach((c) => {
+      base[c] = orcamentos?.[c] != null && orcamentos[c] !== "" ? String(orcamentos[c]) : "";
+    });
+    return base;
+  });
+  return (
+    <Modal titulo="Orçamento por categoria" onFechar={onFechar}>
+      <p className="text-xs text-neutral-500 mb-3">
+        Limite mensal opcional. Deixe vazio para não controlar aquela categoria.
+      </p>
+      <div className="space-y-2 max-h-[55vh] overflow-y-auto pr-1">
+        {CATEGORIAS.map((c) => (
+          <div key={c} className="flex items-center gap-3">
+            <span className="w-28 shrink-0 text-sm text-neutral-300 flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full" style={{ background: COR_HEX[c] || "#a8a29e" }} />
+              {c}
+            </span>
+            <input
+              className={input}
+              inputMode="decimal"
+              placeholder="Sem limite"
+              value={f[c]}
+              onChange={(e) => setF((s) => ({ ...s, [c]: e.target.value }))}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 flex gap-2 justify-end">
+        <button type="button" className={btnSec} onClick={onFechar}>Cancelar</button>
+        <button
+          type="button"
+          className={btn}
+          onClick={() => {
+            const out = {};
+            CATEGORIAS.forEach((c) => {
+              const n = parseFloat(String(f[c]).replace(",", "."));
+              if (Number.isFinite(n) && n > 0) out[c] = n;
+            });
+            onSalvar(out);
+          }}
+        >
+          Salvar
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function Monitoramento({ entradas, gastos, compras, cartoes, ocultarSaldos, orcamentos, setOrcamentos }) {
   const agora = hoje();
   const [ano, setAno] = useState(agora.ano);
   const [mesSel, setMesSel] = useState(agora.mes);
   const [abertos, setAbertos] = useState({ entradas: false, fixos: false, variaveis: false, cartoes: false });
+  const [modalOrc, setModalOrc] = useState(false);
 
   const toggle = (k) => setAbertos((s) => ({ ...s, [k]: !s[k] }));
 
@@ -934,41 +988,96 @@ function Monitoramento({ entradas, gastos, compras, cartoes, ocultarSaldos }) {
         </div>
       </div>
 
-      {/* Círculo por categoria */}
+      {/* Círculo por categoria + orçamento */}
       <div className="mc-card rounded-3xl p-4 space-y-4">
-        <h3 className="text-sm font-semibold text-[#f3efe6]">Por categoria · {MESES_LONGOS[mesSel]}</h3>
-        {!linhas.length ? (
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-[#f3efe6]">Por categoria · {MESES_LONGOS[mesSel]}</h3>
+            <p className="text-[11px] text-neutral-500 mt-0.5">Barras com limite mostram o quanto do orçamento já foi usado</p>
+          </div>
+          <button type="button" className={btnSec + " !text-[11px] !px-3 !py-1.5 shrink-0"} onClick={() => setModalOrc(true)}>
+            Orçamentos
+          </button>
+        </div>
+        {!linhas.length && !linhasOrc.some((l) => l.temLimite) ? (
           <Vazio texto="Sem gastos neste mês para o gráfico." />
         ) : (
           <>
-            <div className="flex flex-col items-center">
-              <DonutChart linhas={linhas} total={totalCat} />
-            </div>
-            <div className="space-y-2.5">
-              {linhas.map((l) => (
-                <div key={l.categoria}>
-                  <div className="flex items-center justify-between mb-1 text-sm">
-                    <span className="flex items-center gap-2 text-[#f3efe6]">
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: COR_HEX[l.categoria] || "#a8a29e" }} />
-                      {l.categoria}
-                    </span>
-                    <span className="text-neutral-400 tabular-nums text-xs">
-                      {ocultarSaldos ? "R$ ••••" : `${brl(l.valor)} · ${((l.valor / totalCat) * 100).toFixed(0)}%`}
-                    </span>
+            {linhas.length > 0 && (
+              <div className="flex flex-col items-center">
+                <DonutChart linhas={linhas} total={totalCat} />
+              </div>
+            )}
+            <div className="space-y-3">
+              {(linhasOrc.length ? linhasOrc : linhas.map((l) => ({ categoria: l.categoria, gasto: l.valor, temLimite: false, limite: 0, pct: 0, sobra: null, nivel: "sem" }))).map((l) => {
+                const gasto = l.gasto ?? l.valor ?? 0;
+                const cor = COR_HEX[l.categoria] || "#a8a29e";
+                const pctBar = l.temLimite
+                  ? Math.min(100, (gasto / l.limite) * 100)
+                  : totalCat > 0
+                    ? (gasto / Math.max(maiorCat, 1)) * 100
+                    : 0;
+                const barColor =
+                  l.nivel === "estourou" ? "#f87171" : l.nivel === "alerta" ? "#fbbf24" : cor;
+                return (
+                  <div key={l.categoria}>
+                    <div className="flex items-center justify-between mb-1 text-sm gap-2">
+                      <span className="flex items-center gap-2 text-[#f3efe6] min-w-0">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: cor }} />
+                        <span className="truncate">{l.categoria}</span>
+                      </span>
+                      <span className="text-neutral-400 tabular-nums text-xs shrink-0 text-right">
+                        {ocultarSaldos ? (
+                          "R$ ••••"
+                        ) : l.temLimite ? (
+                          <>
+                            {brl(gasto)} / {brl(l.limite)}
+                          </>
+                        ) : totalCat > 0 ? (
+                          `${brl(gasto)} · ${((gasto / totalCat) * 100).toFixed(0)}%`
+                        ) : (
+                          brl(gasto)
+                        )}
+                      </span>
+                    </div>
+                    <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${pctBar}%`, background: barColor }}
+                      />
+                    </div>
+                    {l.temLimite && (
+                      <p
+                        className={`text-[11px] mt-1 ${
+                          l.nivel === "estourou"
+                            ? "text-red-400"
+                            : l.nivel === "alerta"
+                              ? "text-amber-300/90"
+                              : "text-neutral-500"
+                        }`}
+                      >
+                        {l.nivel === "estourou"
+                          ? `Estourou o limite · ${ocultarSaldos ? "••••" : brl(Math.abs(l.sobra))} a mais`
+                          : l.nivel === "alerta"
+                            ? `Já usou ${Math.round(l.pct * 100)}% do limite · sobra ${ocultarSaldos ? "••••" : brl(l.sobra)}`
+                            : `Sobra ${ocultarSaldos ? "••••" : brl(l.sobra)} neste mês`}
+                      </p>
+                    )}
                   </div>
-                  <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${(l.valor / maiorCat) * 100}%`,
-                        background: COR_HEX[l.categoria] || "#a8a29e",
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </>
+        )}
+        {modalOrc && (
+          <ModalOrcamentos
+            orcamentos={orcamentos}
+            onFechar={() => setModalOrc(false)}
+            onSalvar={(o) => {
+              setOrcamentos(o);
+              setModalOrc(false);
+            }}
+          />
         )}
       </div>
 
@@ -2266,6 +2375,7 @@ export default function App() {
   const [comprovanteAtivoId, setComprovanteAtivoId] = useState(null);
   const [perfil, setPerfil] = useSalvo("mc_perfil", { nome: "BANKAI", foto: "", diaSalario: 10, ocultarSaldos: false });
   const [pagamentos, setPagamentos] = useSalvo("mc_pagamentos", {});
+  const [orcamentos, setOrcamentos] = useSalvo("mc_orcamentos", {});
   const ocultarSaldos = !!perfil?.ocultarSaldos;
   const setOcultarSaldos = (v) => setPerfil({ ...perfil, ocultarSaldos: !!v });
   const diaSalario = Number(perfil?.diaSalario) || 10;
@@ -2465,7 +2575,7 @@ export default function App() {
           {aba === "entradas" && <Entradas entradas={entradas} setEntradas={setEntradas} />}
           {aba === "gastos" && <Gastos gastos={gastos} setGastos={setGastos} />}
           {aba === "cartoes" && <Cartoes cartoes={cartoes} setCartoes={setCartoes} compras={compras} setCompras={setCompras} />}
-          {aba === "monitoramento" && <Monitoramento entradas={entradas} gastos={gastos} compras={compras} cartoes={cartoes} ocultarSaldos={ocultarSaldos} />}
+          {aba === "monitoramento" && <Monitoramento entradas={entradas} gastos={gastos} compras={compras} cartoes={cartoes} ocultarSaldos={ocultarSaldos} orcamentos={orcamentos} setOrcamentos={setOrcamentos} />}
           {aba === "comprovantes" && <Comprovantes aoRevisar={abrirComprovanteNoRapido} notificar={notificar} />}
         </div>
       </div>
