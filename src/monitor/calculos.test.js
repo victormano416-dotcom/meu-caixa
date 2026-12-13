@@ -15,6 +15,8 @@ import {
   periodoCompra,
   somaMes,
   indice,
+  statusOrcamento,
+  linhasOrcamento,
 } from "./calculos.js";
 
 describe("contaNesteMes / valorNoMes (comportamento atual)", () => {
@@ -168,3 +170,25 @@ describe("somaMes / indice", () => {
 function hojeLike(d) {
   return { ano: d.getFullYear(), mes: d.getMonth() };
 }
+
+
+describe("orçamento por categoria", () => {
+  it("sem limite", () => {
+    const s = statusOrcamento(100, 0);
+    assert.equal(s.temLimite, false);
+    assert.equal(s.nivel, "sem");
+  });
+  it("alerta em 80% e estourou em 100%", () => {
+    assert.equal(statusOrcamento(80, 100).nivel, "alerta");
+    assert.equal(statusOrcamento(100, 100).nivel, "estourou");
+    assert.equal(statusOrcamento(50, 100).nivel, "ok");
+    assert.equal(statusOrcamento(50, 100).sobra, 50);
+  });
+  it("linhasOrcamento inclui só quem tem gasto ou limite", () => {
+    const linhas = linhasOrcamento({ Casa: 200, Lazer: 0 }, { Lazer: 300 });
+    const cats = linhas.map((l) => l.categoria);
+    assert.ok(cats.includes("Casa"));
+    assert.ok(cats.includes("Lazer"));
+    assert.ok(!cats.includes("Saúde"));
+  });
+});
