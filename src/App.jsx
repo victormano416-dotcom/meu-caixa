@@ -730,6 +730,7 @@ function Monitoramento({ entradas, gastos, compras, cartoes, ocultarSaldos, orca
     () => totaisPorCategoria(gastos, compras, alvo),
     [gastos, compras, alvo],
   );
+  const linhasOrc = useMemo(() => linhasOrcamento(mapa, orcamentos), [mapa, orcamentos]);
   const linhas = useMemo(
     () =>
       CATEGORIAS.map((c) => ({ categoria: c, valor: mapa[c] || 0 }))
